@@ -1,5 +1,5 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
-mod audio; mod binds; mod browser; mod camera; mod cfg; mod gl; mod hud; mod local; mod login; mod map; mod math; mod menu; mod net; mod plug; mod render; mod scene; mod settings; mod sim; mod tex; mod text; mod win; mod wire;
+mod arena; mod audio; mod binds; mod browser; mod camera; mod cfg; mod gl; mod hud; mod local; mod login; mod map; mod math; mod menu; mod net; mod plug; mod render; mod scene; mod settings; mod sim; mod tex; mod text; mod win; mod wire;
 use audio::Kind as Snd;
 use browser::Browser;
 use camera::*;
@@ -650,6 +650,9 @@ impl App {
         self.plug.frame();
         if self.plug.relook { self.plug_look(r) }
         let c = &self.cfg;
+        r.ink = false;
+        // over a plugin's pale ground what has no band behind it is written dark
+        let ink = r.arena.as_ref().is_some_and(|a| a.ink);
         r.filters([0, 1, 2, 3].map(|i| c.i(&format!("TEXTURE_MODE_{i}"))));
         let clock = self.clock;
         let mut m = [0.0; 16];
@@ -659,9 +662,9 @@ impl App {
             None => {
                 // while a list is fetched there is only the console
                 let busy = self.browser.as_ref().is_some_and(|b| b.loading) && self.ui.page.is_none();
-                if !busy { let q = |k| c.f(k) as f32; backdrop(r, clock, [q("FLOOR_RED"), q("FLOOR_GREEN"), q("FLOOR_BLUE"), 1.0]) }
+                if !busy { let q = |k| c.f(k) as f32; backdrop(r, clock, [q("FLOOR_RED"), q("FLOOR_GREEN"), q("FLOOR_BLUE"), 1.0], &mut m) }
                 if busy { self.con.draw(r, &self.cfg, clock, 100, true) }
-                else if let Some(b) = self.browser.as_mut().filter(|_| self.ui.page.is_none()) { b.draw(r, clock, dt as f32, self.ui.frame); self.ui.frame = self.ui.frame.wrapping_add(1) }
+                else if let Some(b) = self.browser.as_mut().filter(|_| self.ui.page.is_none()) { r.ink = ink; b.draw(r, clock, dt as f32, self.ui.frame); r.ink = false; self.ui.frame = self.ui.frame.wrapping_add(1) }
                 else if self.title != Some(None) { if self.plug.live { plug_draw(&mut self.plug, r, c"on_frame_menu") } self.ui.draw(r, &self.cfg, clock, dt as f32) }
                 if let Some(t0) = self.title {
                     let a = t0.map_or(1.0, |t| 1.0 - (clock - t) as f32);
@@ -670,7 +673,7 @@ impl App {
             }
             // a server's full-screen message stands alone on the menu's ground
             Some(_) if self.notice.is_some() && self.ui.page.is_some() => {
-                let q = |k| c.f(k) as f32; backdrop(r, clock, [q("FLOOR_RED"), q("FLOOR_GREEN"), q("FLOOR_BLUE"), 1.0]);
+                let q = |k| c.f(k) as f32; backdrop(r, clock, [q("FLOOR_RED"), q("FLOOR_GREEN"), q("FLOOR_BLUE"), 1.0], &mut m);
                 self.ui.draw(r, &self.cfg, clock, dt as f32);
             }
             Some(g) => {
@@ -683,12 +686,12 @@ impl App {
                     let hide = if cam.inside() { w.cyc.iter().position(|c| c.id == self.watch) } else { None };
                     let look = Look { cfg: &self.cfg, w, now, me, hide, view: &view, rims: &self.rims.h, bodies: &self.bodies };
                     r.world_view(&look, zones, &self.bangs);
-                    r.names(&look, dt, &mut self.seen);
+                    r.ink = ink; r.names(&look, dt, &mut self.seen); r.ink = false;
                     self.con.draw(r, &self.cfg, clock, height, self.ui.typing() || online);
                     if menu { r.rect(-1.0, -1.0, 1.0, 1.0, [0.0, 0.0, 0.0, self.dark]) }
-                    r.hud(&mut Hud { menu, look: &look, rows: &self.rows.0, fps: self.fps, zones, typing: self.ui.typing(), fastest: &mut self.fastest });
+                    r.ink = ink; r.hud(&mut Hud { menu, look: &look, rows: &self.rows.0, fps: self.fps, zones, typing: self.ui.typing(), fastest: &mut self.fastest }); r.ink = false;
                     if self.plug.live && !menu { plug_draw(&mut self.plug, r, c"on_frame_hud") }
-                    if self.scores && !menu { r.scores(&self.rows.0, &self.rows.1) }
+                    if self.scores && !menu { r.ink = ink; r.scores(&self.rows.0, &self.rows.1); r.ink = false }
                 } else {
                     // between rounds there is nothing but the console, in its full height
                     self.con.draw(r, &self.cfg, clock, 100, true);

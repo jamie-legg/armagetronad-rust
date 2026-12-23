@@ -1,5 +1,5 @@
 //! Drawing: one list of coloured, textured triangles and lines, sent in a single buffer per picture.
-use crate::{gl::*, tex};
+use crate::{arena::{Arena, Model}, gl::*, math::V2, tex};
 use std::collections::HashMap;
 
 pub type C4 = [f32; 4];
@@ -21,7 +21,9 @@ const FS: &str = "#version 120\nuniform sampler2D s;varying vec2 t;varying vec4 
 pub struct Renderer {
     pub gl: Gl, u_m: i32, tex: [u32; 12], cyc: HashMap<[u8; 3], [u32; 2]>, art: [(i32, i32, Vec<u8>); 2],
     v: Vec<f32>, cmd: Vec<Cmd>, pub mode: Mode, pub size: (i32, i32), off: u32, filter: [i32; 4], plug: HashMap<(String, String), u32>,
-    pub models: [Vec<[[f32; 8]; 3]>; 3],
+    pub models: [Model; 3],
+    /// what a plugin says about the arena; where the camera is; letters over a pale ground are dark
+    pub arena: Option<std::rc::Rc<Arena>>, pub eye: V2, pub ink: bool,
 }
 /// The pictures, and whether each repeats sideways and upwards.
 static PICTURES: [(T, &[u8], bool, bool); 11] = [
@@ -31,14 +33,17 @@ static PICTURES: [(T, &[u8], bool, bool); 11] = [
     (T::Shadow, include_bytes!("tex/shadow.png"), false, false), (T::Title, include_bytes!("tex/title.jpg"), false, false),
 ];
 static ART: [&[u8]; 2] = [include_bytes!("tex/cycle_body.png"), include_bytes!("tex/cycle_wheel.png")];
-/// Reads an old style .mod file: position, texture place and smooth normal of every corner.
-fn model(t: &str) -> Vec<[[f32; 8]; 3]> {
+static SHAPES: [&str; 3] = [include_str!("models/cycle_body.mod"), include_str!("models/cycle_rear.mod"), include_str!("models/cycle_front.mod")];
+/// Reads an old style .mod file: position, texture place and smooth normal of every corner. None when a line in it is wrong.
+pub fn model(t: &str) -> Option<Model> {
     let (mut v, mut f) = (vec![], vec![]);
     for l in t.lines() {
-        let n: Vec<f32> = l.split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
-        if l.starts_with('v') && n.len() == 4 { v.push([n[1], n[2], n[3]]) }
-        if l.starts_with('f') && n.len() == 3 { f.push([n[0] as usize - 1, n[1] as usize - 1, n[2] as usize - 1]) }
+        let n = || l.split_whitespace().skip(1).map(|x| x.parse::<f32>().ok().filter(|x| x.abs() < 1e4)).collect::<Option<Vec<_>>>();
+        if l.starts_with('v') { let n = n()?; if n.len() != 4 { return None } v.push([n[1], n[2], n[3]]) }
+        if l.starts_with('f') { let n = n()?; if n.len() != 3 || n.iter().any(|x| *x < 1.0) { return None } f.push([n[0] as usize - 1, n[1] as usize - 1, n[2] as usize - 1]) }
+        if v.len() > 3000 || f.len() > 3000 { return None }
     }
+    if f.iter().flatten().any(|i| *i >= v.len()) { return None }
     let ext = |k: usize| v.iter().fold((f32::MAX, f32::MIN), |a, p| (a.0.min(p[k]), a.1.max(p[k])));
     let (x, z) = (ext(0), ext(2));
     let mut n = vec![[0f32; 3]; v.len()];
@@ -47,7 +52,7 @@ fn model(t: &str) -> Vec<[[f32; 8]; 3]> {
         let q = unit(cross(d(t[0], t[1]), d(t[0], t[2])));
         for &i in t { for k in 0..3 { n[i][k] += q[k] } }
     }
-    f.iter().map(|t| t.map(|i| { let (p, q) = (v[i], unit(n[i])); [p[0], p[1], p[2], (p[0] - x.0) / (x.1 - x.0), (z.1 - p[2]) / (z.1 - z.0), q[0], q[1], q[2]] })).collect()
+    Some(f.iter().map(|t| t.map(|i| { let (p, q) = (v[i], unit(n[i])); [p[0], p[1], p[2], (p[0] - x.0) / (x.1 - x.0), (z.1 - p[2]) / (z.1 - z.0), q[0], q[1], q[2]] })).collect())
 }
 pub fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
 pub fn unit(a: [f32; 3]) -> [f32; 3] { let l = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt().max(1e-12); a.map(|x| x / l) }
@@ -78,7 +83,7 @@ impl Renderer {
             let get = |b: &[u8]| tex::decode(b).ok_or("Windows could not decode the game's pictures.".to_string());
             let art = [get(ART[0])?, get(ART[1])?];
             let r = Renderer { gl, u_m, tex, cyc: HashMap::new(), art, v: vec![], cmd: vec![], mode: Mode { tex: 0, add: false, test: false, write: false, near: false, line: false, world: false }, size: (1, 1), off: 0, filter: [0; 4], plug: HashMap::new(),
-                models: [model(include_str!("models/cycle_body.mod")), model(include_str!("models/cycle_rear.mod")), model(include_str!("models/cycle_front.mod"))] };
+                models: SHAPES.map(|m| model(m).unwrap_or_default()), arena: None, eye: V2::default(), ink: false };
             r.upload(tex[0], &(1, 1, vec![255; 4]), true, true);
             for (t, b, s, v) in PICTURES { r.upload(tex[t as usize], &get(b)?, s, v) }
             Ok(r)
@@ -99,6 +104,10 @@ impl Renderer {
         let (t, b, s, v) = PICTURES[i];
         if let Some(p) = p.or_else(|| tex::decode(b)) { self.upload(self.tex[t as usize], &p, s, v) }
     }
+    /// The pictures of the two large sets of letters, a plugin's or the original's.
+    pub fn fonts(&self, p: [Option<tex::Picture>; 2]) -> Option<[tex::Picture; 2]> { let [a, b] = p; Some([a.or_else(|| tex::decode(PICTURES[0].1))?, b.or_else(|| tex::decode(PICTURES[1].1))?]) }
+    /// A plugin's bike in place of the original's, or that one again.
+    pub fn shape(&mut self, i: usize, m: Option<Model>) { self.models[i] = m.or_else(|| model(SHAPES[i])).unwrap_or_default() }
     /// A picture a plugin draws itself; kept until its plugin stops.
     pub fn picture(&mut self, plugin: &str, name: &str, file: &[u8]) -> u32 {
         let k = (plugin.to_string(), name.to_string());

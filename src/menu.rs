@@ -1,18 +1,18 @@
 //! The original menus: their contents are in menus.txt, this draws them and handles their keys.
-use crate::{binds, cfg::*, render::*, text::*};
+use crate::{binds, cfg::*, math::v2, render::*, text::*};
 
 const TABLE: &str = include_str!("menus.txt");
 const TH: f32 = 0.11;
 /// What plugins change: menus in place of those of the same name, colours, and a mouse that works in here.
 #[derive(Clone, Copy)]
-pub struct Dress { title: C4, text: [f32; 3], on: [f32; 3], help: [f32; 3], arrows: [f32; 3], pub mouse: bool }
-const PLAIN: Dress = Dress { title: WHITE, text: [1.0; 3], on: [0.8, 0.3, 0.3], help: [1.0; 3], arrows: [1.0, 0.2, 0.2], mouse: false };
+pub struct Dress { title: C4, text: [f32; 3], on: [f32; 3], help: [f32; 3], arrows: [f32; 3], pub mouse: bool, panel: Option<[f32; 3]>, bar: Option<[f32; 3]>, left: bool, rows: f32 }
+const PLAIN: Dress = Dress { title: WHITE, text: [1.0; 3], on: [0.8, 0.3, 0.3], help: [1.0; 3], arrows: [1.0, 0.2, 0.2], mouse: false, panel: None, bar: None, left: false, rows: 1.0 };
 thread_local! { static LAID: std::cell::RefCell<std::rc::Rc<str>> = std::cell::RefCell::new(TABLE.into()); static DRESS: std::cell::Cell<Dress> = const { std::cell::Cell::new(PLAIN) }; }
 pub fn dressed() -> Dress { DRESS.with(|d| d.get()) }
 pub fn dress(s: &crate::plug::pack::Style) {
     let mut d = PLAIN;
-    for (k, c) in &s.colors { match &**k { "title" => d.title = [c[0], c[1], c[2], 1.0], "text" => d.text = *c, "selected" => d.on = *c, "help" => d.help = *c, _ => d.arrows = *c } }
-    d.mouse = s.mouse == Some(true);
+    for (k, c) in &s.colors { match &**k { "title" => d.title = [c[0], c[1], c[2], 1.0], "text" => d.text = *c, "selected" => d.on = *c, "help" => d.help = *c, "panel" => d.panel = Some(*c), "bar" => d.bar = Some(*c), _ => d.arrows = *c } }
+    d.mouse = s.mouse == Some(true); d.left = s.left == Some(true); d.rows = s.rows.unwrap_or(1.0);
     crate::win::MOUSE.store(d.mouse, std::sync::atomic::Ordering::Relaxed);
     DRESS.with(|x| x.set(d))
 }
@@ -122,7 +122,9 @@ impl Menu {
         m
     }
     pub fn is_line(&self) -> bool { self.below < 0.0 }
-    pub fn y(&self, i: usize) -> f32 { self.off - TH * (i + 1) as f32 }
+    /// How high a row is; plugins may make it smaller.
+    fn th(&self) -> f32 { if self.is_line() { TH } else { TH * dressed().rows } }
+    pub fn y(&self, i: usize) -> f32 { self.off - self.th() * (i + 1) as f32 }
     pub fn scroll(&mut self, ts: f32) {
         let (top, bot) = (if self.is_line() { -0.7 } else { 0.7 }, -1.0 + self.below);
         let by = |off: &mut f32, d: f32| { if ts * 15.0 > 1.0 || d.abs() < 1e-6 { *off += d } else { *off += d * (ts * 6.0 / (10.0 * d.abs().sqrt()).min(1.0)).min(1.0) } };
@@ -246,7 +248,7 @@ impl Ui {
         Out::None
     }
     /// The entry under the mouse, if it can be chosen.
-    fn under(m: &Menu, y: f32) -> Option<usize> { (0..m.items.len()).find(|i| (m.y(*i) - y).abs() < TH * 0.5 && !matches!(m.items[*i].kind, Kind::Note)) }
+    fn under(m: &Menu, y: f32) -> Option<usize> { (0..m.items.len()).find(|i| (m.y(*i) - y).abs() < m.th() * 0.5 && !matches!(m.items[*i].kind, Kind::Note)) }
     /// The mouse moved: what it is on is chosen. Only for plugins that ask for it.
     pub fn point(&mut self, y: f32, cfg: &Cfg) {
         if self.page.is_some() || self.grab.is_some() || self.typing() || !(-0.7..0.8).contains(&y) { return }
@@ -277,16 +279,24 @@ impl Ui {
         let (top, bot) = (if m.is_line() { -0.7 } else { 0.7 }, -1.0 + m.below);
         if let Kind::Color(_) = m.items[m.sel].kind { let c = crate::scene::valid(cfg.color().map(|c| c as f32 / 15.0), 1.0); r.rect(0.8, -0.98, 0.98, -0.8, [c[0], c[1], c[2], 1.0]) }
         let d = dressed();
-        let glow = 1.0 + 0.3 * (now * 10.0).sin() as f32;
+        // a menu at the left: names from one edge, values from a second one, on a panel as wide as they need
+        let left = d.left && !m.is_line();
+        let (th, one) = (m.th(), r.size.1 as f32 / r.size.0 as f32 * 16.0 / 9.0);
+        let wide = m.items.iter().any(|i| !matches!(i.kind, Kind::Sub(_) | Kind::Do(_) | Kind::Exit)) || m.id.starts_with("plug");
+        let (w, edge, end) = (if proportional_on() { th * 0.5 * r.size.1 as f32 / r.size.0 as f32 } else { w * d.rows }, 0.06 * one - 1.0, (if wide { 1.15 } else { 0.42 } * one - 1.0).min(1.0));
+        if left { if let Some(c) = d.panel { r.rect(-1.0, -1.0, end, 1.0, [c[0], c[1], c[2], 0.96]) } }
+        let fit = |s: &str, x: f32, to: f32| (((to - x) / (w * if proportional_on() { cells(&plain(s)) } else { len(s) as f32 }.max(1.0))).min(1.0), x);
+        let glow = if d.bar.is_some() { 1.0 } else { 1.0 + 0.3 * (now * 10.0).sin() as f32 };
         for (i, it) in m.items.iter().enumerate() {
             let (y, on) = (m.y(i), i == m.sel);
             let mut a = 1.0;
             if !on { if y <= bot || y >= top { continue } if y < bot + 0.1 { a = (y - bot) / 0.1 } if y > top - 0.1 { a = (top - y) / 0.1 } }
             let c = if on { [d.on[0] * glow, d.on[1] * glow, d.on[2] * glow, 1.0] } else { [d.text[0], d.text[1], d.text[2], a] };
+            if let Some(b) = d.bar.filter(|_| on && !matches!(it.kind, Kind::Note)) { let (a, e) = if left { (edge - 0.02 * one, end - 0.03 * one) } else { (-0.95, 0.95) }; r.rect(a, y - th * 0.46, e, y + th * 0.46, [b[0], b[1], b[2], 1.0]) }
             let mut cur = None;
             let mut codes = Codes::Use;
             let v = match &it.kind {
-                Kind::Sub(_) | Kind::Do(_) | Kind::Exit | Kind::Note => { r.text(m.center, y, w, TH, &it.text, 0, c, None, Codes::Use); continue }
+                Kind::Sub(_) | Kind::Do(_) | Kind::Exit | Kind::Note => { if left { let (k, x) = fit(&it.text, edge, end - 0.03 * one); r.text(x, y, w * k, th * k, &it.text, -1, c, None, Codes::Use) } else { r.text(m.center, y, w, th, &it.text, 0, c, None, Codes::Use) } continue }
                 Kind::Toggle(k) => t(if cfg.b(k) { "menuitem_toggle_on" } else { "menuitem_toggle_off" }),
                 Kind::Pick(k, v) => pick(cfg, k, v).map_or(cfg.s(k).to_string(), |i| v[i].1.clone()),
                 Kind::Num(k, ..) => num(cfg.f(k)),
@@ -301,17 +311,25 @@ impl Ui {
                     if k.is_empty() { t("input_items_unbound") } else { k.join(", ") }
                 },
             };
-            r.text(m.center - 0.02, y, w, TH, &it.text, 1, c, None, Codes::Use);
-            r.text(m.center + 0.02, y, w, TH, &v, -1, c, cur, codes);
+            if left {
+                let mid = edge + (end - edge) * 0.55;
+                let (k, x) = fit(&it.text, edge, mid - 0.02 * one); r.text(x, y, w * k, th * k, &it.text, -1, c, None, Codes::Use);
+                let (k, x) = fit(&v, mid, end - 0.04 * one); r.text(x, y, w * k, th * k, &v, -1, c, cur, codes);
+                continue
+            }
+            r.text(m.center - 0.02, y, w, th, &it.text, 1, c, None, Codes::Use);
+            r.text(m.center + 0.02, y, w, th, &v, -1, c, cur, codes);
         }
-        r.text(0.0, top + TH * 1.2, 0.05 * 1.2 * asp, TH * 1.2, &m.title, 0, d.title, None, Codes::Use);
+        if left { let (k, x) = fit(&m.title, edge, edge + (end - 0.03 * one - edge) / 1.2); let k = k * 1.2; r.text(x, top + TH, w * k, th * k, &m.title, -1, d.title, None, Codes::Use) }
+        else { r.text(0.0, top + TH * 1.2, 0.05 * 1.2 * asp, TH * 1.2, &m.title, 0, d.title, None, Codes::Use) }
         if m.is_line() { return }
-        arrows(r, m.y(m.items.len() - 1) < bot + 0.1, m.y(0) > top, top, bot, now);
+        if !left { arrows(r, m.y(m.items.len() - 1) < bot + 0.1, m.y(0) > top, top, bot, now) }
         let it = &m.items[m.sel];
         let mut help = it.help.clone();
         if let Kind::Pick(k, v) = &it.kind { if let Some(i) = pick(cfg, k, v) { help = format!("{help}\n{}", v[i].2) } }
         let mut f = Field::new(r.size, -0.95, bot - 0.04, CW * asp, CH).color(d.help, 1.0);
-        f.width = (if matches!(it.kind, Kind::Color(_)) { 1.7 } else { 1.9 } / f.cw) as i32;
+        if left { f = Field::new(r.size, edge, bot - 0.04, CW * asp * 0.62, CH * 0.62).color(d.help, 1.0); f.width = ((end - 0.03 * one - edge) / f.cw) as i32 } else {
+        f.width = (if matches!(it.kind, Kind::Color(_)) { 1.7 } else { 1.9 } / f.cw) as i32 }
         r.write(&mut f, &help, Codes::Use);
     }
 }
@@ -340,8 +358,15 @@ fn change(k: &Kind, d: i32, cfg: &mut Cfg) -> Out {
     cfg.set(&k, &v);
     Out::Set(k)
 }
-/// The slowly drifting grid behind the menus.
-pub fn backdrop(r: &mut Renderer, now: f64, c: C4) {
+/// The slowly drifting grid behind the menus, or a plugin's sky and ground from a slowly turning place.
+pub fn backdrop(r: &mut Renderer, now: f64, c: C4, m: &mut [f32; 16]) {
+    if let Some(a) = r.arena.clone().filter(|a| !a.sky.is_empty() && !a.ground.is_empty()) {
+        let (s, c) = (2.2 + now * 0.01).sin_cos();
+        let y = 0.55;
+        *m = crate::camera::matrix(v2(0.0, 0.0), 12.0, v2(c, s), -0.12, v2(0.0, 0.0), y * r.size.0 as f64 / r.size.1 as f64, y, 0.1);
+        r.arena_ground(&a, v2(0.0, 0.0), 12.0);
+        return;
+    }
     let s = r.size.0 as f64 * 3.0 / (r.size.1 as f64 * 4.0);
     let m = [[0.8 * s, 0.2 * s], [-0.2, 0.8]];
     let (x1, y1) = (now / 3.0, now / 5.0);

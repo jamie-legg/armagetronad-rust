@@ -1,5 +1,5 @@
 //! The world as the original draws it: sky, floor, arena walls, cycle walls, cycles, zones, explosions.
-use crate::{cfg::Cfg, camera::*, math::*, net::Zone, render::*, sim::*, text::*};
+use crate::{arena, cfg::Cfg, camera::*, math::*, net::Zone, render::*, sim::*, text::*};
 
 /// What the picture needs to know about each player besides the simulation.
 #[derive(Clone, Default)]
@@ -94,8 +94,9 @@ impl Renderer {
     pub fn world_view(&mut self, k: &Look, zones: &[Zone], bangs: &[Bang]) {
         self.ground(k);
         self.rim(k);
-        for i in 0..k.w.cyc.len() {
-            if !(k.cfg.b("HIDE_CYCLES_WALLS") && Some(i) != k.me) { self.trail(k, i) }
+        // a plugin's shadows and mirrored walls lie under all walls
+        for pass in if self.arena.as_ref().is_some_and(|a| a.shadow.is_some() || a.walls.is_some()) { 0..2 } else { 1..2 } {
+            for i in 0..k.w.cyc.len() { if !(k.cfg.b("HIDE_CYCLES_WALLS") && Some(i) != k.me) { self.trail(k, i, pass == 0) } }
         }
         for i in 0..k.w.cyc.len() {
             if k.w.cyc[i].alive && Some(i) != k.hide && !(k.cfg.b("HIDE_CYCLES") && Some(i) != k.me) { self.cycle(k, i) }
@@ -107,12 +108,13 @@ impl Renderer {
     fn ground(&mut self, k: &Look) {
         let (w, eye, d) = (k.w, k.view.eye, k.view.dir);
         let flat = |r: &mut Self, t, add| { r.world(t); r.mode.test = false; r.mode.write = false; r.mode.add = add };
+        let own = self.arena.clone().map_or((false, false), |a| { self.eye = eye; self.arena_ground(&a, eye, k.view.z) });
         let mut corners = [w.lo, v2(w.hi.x, w.lo.y), w.hi, v2(w.lo.x, w.hi.y)];
         if k.cfg.b("INFINITY_PLANE") || k.cfg.b("UPPER_SKY") || k.cfg.b("LOWER_SKY") {
             let e = 5000.0;
             let far = [v2(eye.x - e, eye.y - e), v2(eye.x + e, eye.y - e), v2(eye.x + e, eye.y + e), v2(eye.x - e, eye.y + e)];
-            if k.cfg.b("UPPER_SKY") { flat(self, T::Floor, false); let q = far.map(|p| [p.x as f32, p.y as f32, 100.0, (p.x * 0.01) as f32, (p.y * 0.01) as f32]); self.quad(q, [0.5, 0.5, 1.0, 1.0]) }
-            if k.cfg.b("LOWER_SKY") {
+            if k.cfg.b("UPPER_SKY") && !own.0 { flat(self, T::Floor, false); let q = far.map(|p| [p.x as f32, p.y as f32, 100.0, (p.x * 0.01) as f32, (p.y * 0.01) as f32]); self.quad(q, [0.5, 0.5, 1.0, 1.0]) }
+            if k.cfg.b("LOWER_SKY") && !own.0 {
                 flat(self, T::Sky, false);
                 let t = if k.cfg.b("SKY_WOBBLE") { k.now } else { 0.0 };
                 let (sx, sy) = (1.0 + 0.2 * t.sin(), 1.0 + 0.1 * t.cos());
@@ -121,6 +123,7 @@ impl Renderer {
             }
             if k.cfg.b("INFINITY_PLANE") { corners = far }
         }
+        if own.1 { return }
         let g = 1.0 / k.cfg.f("GRID_SIZE").max(0.01);
         let col = [k.cfg.f("FLOOR_RED") as f32, k.cfg.f("FLOOR_GREEN") as f32, k.cfg.f("FLOOR_BLUE") as f32, 1.0];
         // a fan around the place below the camera keeps the texture exact
@@ -152,6 +155,7 @@ impl Renderer {
     }
 
     fn rim(&mut self, k: &Look) {
+        if let Some(c) = self.arena.as_ref().and_then(|a| a.rim) { for r in &k.w.rim { self.arena_rim(c, r.0, r.1) } return }
         let (sx, sy) = (k.cfg.f("RIM_WALL_STRETCH_X"), k.cfg.f("RIM_WALL_STRETCH_Y"));
         let (eye, dir) = (k.view.eye, k.view.dir);
         let mut run = 0.0;
@@ -187,7 +191,7 @@ impl Renderer {
         }
     }
 
-    fn trail(&mut self, k: &Look, i: usize) {
+    fn trail(&mut self, k: &Look, i: usize, under: bool) {
         let c = &k.w.cyc[i];
         let b = &k.bodies[i];
         let mut time = c.dist / 2.5;
@@ -207,12 +211,18 @@ impl Renderer {
         let lean = v2(b.dir.y, -b.dir.x);
         let mut quads: Vec<([[f32; 5]; 4], [C4; 4])> = vec![];
         let mut edge: Vec<([f32; 3], [f32; 3], C4, C4)> = vec![];
+        let own = self.arena.clone();
+        let own = own.as_deref().filter(|a| under || a.walls.is_some());
         for (p, q, d0, d1) in pieces(k.w, i, k.now) {
             let s = shade(q - p);
             let tint = col.map(|x| x * s);
             let (t0, t1) = (d0 / 2.5, d1 / 2.5);
             let base = t0.floor();
             let mut put = |p: V2, q: V2, ta: f64, tb: f64, r0: f32, r1: f32| {
+                if let Some(a) = own {
+                    let (h, wide) = ([r0, r1].map(|r| hf * (1.0 - r * r * 0.5)), [r0, r1].map(|r| 1.0 - r * 0.6));
+                    return match &a.walls { _ if under => { self.arena_shadow(a, p, q, h, [ta - t0 < 1e-6, t1 - tb < 1e-6]); if let Some(w) = &a.walls { self.arena_mirror(a, w, p, q, h, wide, col) } } Some(w) => self.arena_wall(a, w, p, q, h, wide, col), None => {} };
+                }
                 let v = |p: V2, t: f64, r: f32, up: bool| {
                     let h = hf * (1.0 - r * r * 0.5);
                     let o = if up { lean * (b.skew * (h * r * r) as f64) } else { v2(0.0, 0.0) };
@@ -250,7 +260,7 @@ impl Renderer {
         let blink = c.alive && k.w.set.invulnerable > 0.0 && k.now < c.spawn_time + k.w.set.invulnerable && k.now > 0.0;
         if blink && (k.now * k.cfg.f("CYCLE_BLINK_FREQUENCY")).rem_euclid(1.0) < 0.5 { return }
         let (p, d) = (c.pos + c.offset, b.dir);
-        let col = c.color;
+        let col = arena::bike(self.arena.as_deref(), c.color);
         // local place (after the -1.5 shift, half size) to world
         let l = (1.0 + b.skew * b.skew).sqrt();
         let (sx, sy) = ((1.0 / l) as f32, (b.skew / l) as f32);
@@ -335,9 +345,11 @@ impl Renderer {
     }
 
     fn zones(&mut self, z: &[Zone], now: f64) {
-        self.world(T::None); self.mode.write = false; self.mode.add = true;
+        let (most, high) = self.arena.as_ref().and_then(|a| a.zones).unwrap_or((0.7, 5.0));
+        // on a pale ground added light is not seen
+        self.world(T::None); self.mode.write = false; self.mode.add = !self.arena.as_ref().is_some_and(|a| a.ink);
         for z in z {
-            let a = ((now - z.t0) * 0.2).clamp(0.0, 0.7) as f32;
+            let a = ((now - z.t0) * 0.2).clamp(0.0, 1.0).min(most as f64) as f32;
             let (p, r) = (z.pos(now), z.radius(now));
             if a <= 0.0 || r <= 0.0 || !r.is_finite() { continue }
             let t = now - z.t0;
@@ -346,7 +358,7 @@ impl Renderer {
             for i in 0..11 {
                 let at = |a: f64| { let q = p + v2(a.sin(), a.cos()) * r; [q.x as f32, q.y as f32] };
                 let (s, e) = (at(i as f64 * S + turn), at(i as f64 * S + S * 0.5 + turn));
-                self.quad([[s[0], s[1], 0.0, 0.0, 0.0], [e[0], e[1], 0.0, 0.0, 0.0], [e[0], e[1], 5.0, 0.0, 0.0], [s[0], s[1], 5.0, 0.0, 0.0]], c4(z.color, a));
+                self.quad([[s[0], s[1], 0.0, 0.0, 0.0], [e[0], e[1], 0.0, 0.0, 0.0], [e[0], e[1], high, 0.0, 0.0], [s[0], s[1], high, 0.0, 0.0]], c4(z.color, a));
             }
         }
     }

@@ -1,7 +1,7 @@
 """For those who make plugins; PLUGINS.md is the guide.
 
 plugin.py pack <folder>                     makes <id>.rclp beside the folder
-plugin.py font <file.ttf> <folder>          writes the font's three pictures to <folder>/textures (needs Pillow)
+plugin.py font <file.ttf> <folder> [weight] writes the font's three pictures to <folder>/textures (needs Pillow); weight: 300 to 700, for a font that has several in one file
 plugin.py site                              the stand-in site for samples/sample-ranked, on this PC only
 """
 import http.server, json, os, sys, zipfile
@@ -23,7 +23,7 @@ def pack(folder):
     print(out)
 
 
-def font(ttf, folder):
+def font(ttf, folder, weight=None):
     from PIL import Image, ImageDraw, ImageFont
     os.makedirs(os.path.join(folder, "textures"), exist_ok=True)
 
@@ -32,6 +32,8 @@ def font(ttf, folder):
         big = 200
         while big > 4:
             f = ImageFont.truetype(ttf, big)
+            if weight:
+                f.set_variation_by_axes([int(weight)])
             up, down = f.getmetrics()
             if up + down <= h and max(f.getlength(c) for c in "MW@m") <= w * 1.02:
                 break
@@ -78,8 +80,8 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if len(a) == 2 and a[0] == "pack":
         pack(a[1])
-    elif len(a) == 3 and a[0] == "font":
-        font(a[1], a[2])
+    elif len(a) in (3, 4) and a[0] == "font":
+        font(*a[1:])
     elif a == ["site"]:
         http.server.ThreadingHTTPServer(("127.0.0.1", 8090), Site).serve_forever()
     else:

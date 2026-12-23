@@ -59,7 +59,10 @@ impl Console {
             let a = ((self.fade - now + 1.0) as f32).clamp(0.0, 1.0);
             // the length counts the ending zero, as the original's does
             let k = (1.6 / (cw * 4.0 * (len(&self.center) + 1) as f32)).min(1.0);
+            // it stands on the arena, not on the console's band
+            r.ink = height < 100 && r.arena.as_ref().is_some_and(|a| a.ink);
             r.text(0.0, cfg.f("CM_LOCY") as f32, cw * 4.0 * k, ch * 4.0 * k, &self.center.clone(), 0, [1.0, 1.0, 1.0, a], None, Codes::Use);
+            r.ink = false;
         }
         if !cfg.b("TEXT_OUT") && !force { return }
         if height < 100 && self.custom < now - 5.0 && self.last + 2.0 < now && self.top < self.lines.len() { self.top += 1; self.last = now }

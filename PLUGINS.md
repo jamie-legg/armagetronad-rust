@@ -18,20 +18,46 @@ Every file but `plugin.json` is optional, and one plugin may have all of them.
 | --- | --- |
 | `plugin.json` | who made it and what it may do |
 | `textures/<name>.png` | a picture in place of the game's: `font`, `font_extra`, `font_s`, `floor`, `floor_a`, `floor_b`, `rim_wall`, `dir_wall`, `sky`, `shadow`, `title`, `cycle_body`, `cycle_wheel`. 2048 pixels a side at most |
+| `models/<name>.obj` or `.mod` | a bike's `cycle_body`, `cycle_front`, `cycle_rear` in place of the game's |
+| `arena.json` | the colours and the light of sky, ground, walls, rim, shadows and zones |
 | `sound/<name>.wav` | `engine` (a loop, faster with speed), `turn`, `spark`, `explosion`. 8 or 16 bit, 8,000 to 48,000 Hz |
 | `menus.txt` | menus in place of the game's menus of the same name. The game's own are in `src/menus.txt`, in the same format |
 | `language.txt` | a line `name<tab>text` changes a text. The names are those in `src/lang.txt`; new ones are for your menus |
-| `style.json` | menu colours `title`, `text`, `selected`, `help`, `arrows` as `"#RRGGBB"`, and `"mouse": true` for a mouse in the menus |
-| `presets/<name>/` | a choice on the plugin's page. Holds any of: `settings.cfg`, `textures/`, `sound/`, `style.json` |
+| `style.json` | menu colours `title`, `text`, `selected`, `help`, `arrows` as `"#RRGGBB"`, and more, below |
+| `presets/<name>/` | a choice on the plugin's page. Holds any of: `settings.cfg`, `textures/`, `models/`, `arena.json`, `sound/`, `style.json` |
 | `main.lua` | a script |
 
 **A font** is a picture with 16 letters in a row. `python tools/plugin.py font MyFont.ttf plugins/my-plugin` makes all three from a font file
-(it needs `pip install pillow`). Letters keep the game's width, so a font whose letters are all as wide works best. Check that its licence lets you share it.
+(it needs `pip install pillow`). Letters keep the game's width unless `style.json` says `"proportional": true`; tables and the console always do. Check that its licence lets you share it.
 
 **Walls** are `dir_wall` (the cycles') and `rim_wall` (the arena's). To offer several, put each in a preset of its own.
 
-**`settings.cfg`** in a preset has lines as in `user.cfg`: camera, what the HUD shows and where, sparks, sky, floor colours, sounds, and keys as `KEYBOARD` lines.
-Names, logins, the window and the network are not a preset's business. Choosing another preset, or switching the plugin off, brings the player's own settings back, except what they changed since.
+**A bike** is a Wavefront `.obj` or the game's own `.mod`, 1,000 triangles and 1 MB a file at most. `x` is ahead and `z` up. The original body goes from -0.51 to 2.05,
+is 0.78 wide and 1.32 high. Yours has to be between half and double that size, so that nobody rides something the others can hardly see. A wheel may be an empty file.
+Where `cycle_body.png` is see-through, the player's colour shows.
+
+**`arena.json`** has any of these; what is not in it stays the original's:
+
+| Name | |
+| --- | --- |
+| `sky` | steps `[degrees, "#RRGGBB"]` from the horizon, 2 to 20 of them, rising |
+| `ground` | the same, with the distance in heights of the eye: `[[0, "#B1C0CD"], [3000, "#D4D3D5"]]` |
+| `sun` | `from` and `up` in degrees, `colour`, `glow`, `size`, `on_ground` |
+| `walls` | the cycles': `width`, `shade`, `foot`, `top`, `paint` (stronger colours, for a pale ground), `mirror` (in the ground) |
+| `shadows` | `colour`, `strength`, `length` |
+| `rim`, `zones` | `colour`; `strength` and `height` |
+| `ink` | `true`: names, HUD and scores are written dark, for a pale arena |
+
+**`style.json`** has the colours `title`, `text`, `selected`, `help`, `arrows`, `panel` (behind a menu at the left) and `bar` (behind the selected row), and
+`"mouse": true`, `"left": true` (menus at the left edge), `"rows": 0.4` to `1.5` (the height of a row) and `"proportional": true` (each letter of your font as wide as it is).
+
+**`settings.cfg`** in a preset has lines as in `user.cfg`. Camera, what the HUD shows and where, sparks, sky, floor colours, sounds, and keys as `KEYBOARD` lines are always allowed.
+With `"config"` in `permissions`, which players see before they switch it on, it may hold nearly every other setting: window, frame limit, network rates, colours of the cycle, instant chats, practice games.
+Never: the player's name, team and logins, stored passwords, bookmarks, friends, the master server, ports, and the settings of plugins themselves.
+An instant chat may start with `/me`, `/team`, `/t` or `/shout`, and with no other command.
+Choosing another preset, or switching the plugin off, brings the player's own settings back, except what they changed since.
+
+**What stays fair.** A cycle's wall is as solid and as high as in the original, whatever its picture says, and keeps the player's colour. Bikes keep about their size. Plugins bring no native code and no shaders.
 
 **In `menus.txt`**, `! plug:my-plugin a_text a_help` opens your page and `! plug:my-plugin:top a_text a_help` the page `top` of it. **Plugins** is always in the main menu, added at its end if you leave it out.
 
@@ -80,6 +106,7 @@ What a script can call, by permission:
 | `web` | `web.get(address, function(status, body), token)`, `web.post(address, table, function(status, body), token)`, `web.open(address)` |
 | `server` | `server.address()`, `server.ticket()` |
 | `join` | `server.join("host:port")` |
+| `config` | no function; lets presets set more, see `settings.cfg` |
 | `practice` | `practice.cycles()` with `name, own, alive, x, y, dx, dy, speed`. Such a plugin is off on servers |
 
 The screen is 1080 high and `draw.width()` wide, from the top left. A colour is `"#RRGGBB"`. `rubber` and `brakes` go from 0 to 1.

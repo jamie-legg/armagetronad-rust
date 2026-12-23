@@ -21,7 +21,7 @@ impl Plugin {
     fn read(id: &str, files: Result<Files, String>, sha: String, folder: bool) -> Plugin {
         let mut p = Plugin { sha, folder, ..Default::default() };
         p.host.info.id = id.into(); p.host.info.name = id.into();
-        match files.and_then(|f| { let i = info(&f, id)?; let n = look::check(&f)?; Ok((f, i, n)) }) { Ok((f, i, n)) => { p.files = Rc::new(f); p.host.files = p.files.clone(); p.host.info = i; p.presets = n } Err(e) => p.why = e }
+        match files.and_then(|f| { let i = info(&f, id)?; let n = look::check(&f, i.may("config"))?; Ok((f, i, n)) }) { Ok((f, i, n)) => { p.files = Rc::new(f); p.host.files = p.files.clone(); p.host.info = i; p.presets = n } Err(e) => p.why = e }
         p
     }
 }

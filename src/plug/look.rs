@@ -1,6 +1,6 @@
 //! What a plugin brings besides a script: pictures, sounds, texts, menus, colours and presets.
 use super::{pack::*, Plugin};
-use crate::{audio, binds, cfg::{self, Cfg}, menu, render::Renderer};
+use crate::{arena, audio, binds, cfg::{self, Cfg}, menu, render::Renderer};
 use std::collections::BTreeSet;
 
 pub const PICTURES: [&str; 13] = ["font", "font_extra", "font_s", "floor", "floor_a", "floor_b", "rim_wall", "dir_wall", "sky", "shadow", "title", "cycle_body", "cycle_wheel"];
@@ -14,9 +14,29 @@ fn preset_may(k: &str) -> bool {
     const NAMED: [&str; 23] = ["PING_SIZE", "PING_LOCX", "PING_LOCY", "CM_LOCY", "START_FOV_1", "START_CAM_1", "CAMCENTER_1", "CAMWOBBLE_1", "AUTO_INCAM_1", "SMART_GLANCE_CUSTOM_1", "HIGH_RIM", "UPPER_SKY", "LOWER_SKY", "SKY_WOBBLE", "EXPLOSION", "SPARKS", "INFINITY_PLANE", "RIM_WALL_STRETCH_X", "RIM_WALL_STRETCH_Y", "GRID_SIZE", "WRAP_MENU", "TEXT_OUT", "SOUND_SOURCES"];
     k != "CAMERA_IMPORTED" && (NAMED.contains(&k) || START.iter().any(|p| k.starts_with(p)))
 }
+/// What no plugin may set, permission or not: who the player is, their logins, whom they trust, their ports, and the rules for plugins.
+fn never(k: &str) -> bool {
+    const START: [&str; 5] = ["BOOKMARK_", "FRIEND_", "PORT_", "RCL_PLUGIN", "PASSWORD"];
+    const NAMED: [&str; 11] = ["PLAYER_1", "TEAMNAME_1", "USER_1", "AUTO_LOGIN_1", "STEALTH_1", "MASTER_SERVER", "LAN_ADDRESS", "CLIENT_PORT", "CAMERA_IMPORTED", "KEYS_IMPORTED", "LANGUAGE_FIRST"];
+    NAMED.contains(&k) || START.iter().any(|p| k.starts_with(p))
+}
+/// An instant chat a plugin brings: words, or one of the few commands that only say something.
+fn chat_ok(v: &str) -> bool {
+    let w = v.trim_start();
+    v.chars().count() <= 150 && !v.chars().any(|c| c.is_control() || c as u32 > 255) && (!w.starts_with('/') || ["/me ", "/team ", "/t ", "/shout "].iter().any(|p| w.starts_with(p)))
+}
+/// The value a setting gets, if a preset may give it that. The second is whether that needs the permission `config`.
+fn value(known: &Cfg, k: &str, v: &str) -> Result<(String, bool), String> {
+    let chat = k.strip_prefix("INSTANT_CHAT_STRING_1_").is_some_and(|n| n.parse::<u32>().is_ok_and(|n| (1..=25).contains(&n)));
+    if !(known.has(k) || chat) || never(k) { return Err(format!("a preset cannot set {}", plain(k, 40))) }
+    if chat { return if chat_ok(v) { Ok((v.into(), true)) } else { Err("this cannot be an instant chat".into()) } }
+    if k == "WINDOW_SIZE" { return if v.split_once('x').is_some_and(|(a, b)| [a, b].iter().all(|n| n.trim().parse::<u32>().is_ok_and(|n| (320..=16384).contains(&n)))) { Ok((v.into(), true)) } else { Err("a size is 1280 x 720".into()) } }
+    if number(v).is_none() { return Err("the value is not a number".into()) }
+    Ok((v.into(), !preset_may(k)))
+}
 type Preset = (Vec<(String, String)>, Vec<(u16, String)>);
 /// `presets/<name>/settings.cfg`: the settings and the keys in it.
-fn preset(b: &[u8]) -> Result<Preset, String> {
+fn preset(b: &[u8], config: bool) -> Result<Preset, String> {
     let (known, mut o) = (Cfg::new(), (vec![], vec![]));
     for (i, l) in String::from_utf8_lossy(b).lines().enumerate() {
         let l = l.split('#').next().unwrap_or("").trim();
@@ -24,9 +44,9 @@ fn preset(b: &[u8]) -> Result<Preset, String> {
         let bad = |w: &str| format!("line {}: {w}", i + 1);
         if l.starts_with("KEYBOARD ") { o.1.push(binds::read(l).filter(|b| !b.1.starts_with("PLUGIN:")).ok_or(bad("not a key of the game"))?); continue }
         let (k, v) = l.split_once(char::is_whitespace).ok_or(bad("no value"))?;
-        if !known.has(k) || !preset_may(k) { return Err(bad(&format!("a preset cannot set {}", plain(k, 40)))) }
-        if number(v.trim()).is_none() { return Err(bad("the value is not a number")) }
-        o.0.push((k.into(), v.trim().into()));
+        let (v, more) = value(&known, k, v.trim()).map_err(|e| bad(&e))?;
+        if more && !config { return Err(bad(&format!("{} needs the permission config", plain(k, 40)))) }
+        o.0.push((k.into(), v));
     }
     Ok(o)
 }
@@ -57,13 +77,17 @@ fn menus(b: &[u8]) -> Result<String, String> {
     Ok(o)
 }
 /// All that is checked when a plugin is read, beyond pack::info. Returns the names of its presets.
-pub fn check(f: &Files) -> Result<Vec<String>, String> {
+pub fn check(f: &Files, config: bool) -> Result<Vec<String>, String> {
     let mut names = BTreeSet::new();
     for (n, b) in f {
         let of = |e: String| format!("{n}: {e}");
         let base = match n.strip_prefix("presets/") { Some(r) => { let (p, rest) = r.split_once('/').ok_or(of("a preset is a folder".into()))?; if p.len() > 40 { return Err(of("a name of 40 letters at most".into())) } names.insert(p.to_string()); rest } None => n };
-        if base == "settings.cfg" && n != base { preset(b).map_err(of)?; }
+        if base == "settings.cfg" && n != base { preset(b, config).map_err(of)?; }
         if n == "menus.txt" { menus(b).map_err(of)?; }
+        if let Some(m) = base.strip_prefix("models/") {
+            let i = arena::MODELS.iter().position(|n| m.strip_prefix(n).is_some_and(|e| e == ".obj" || e == ".mod")).ok_or(of("the game has no such model".into()))?;
+            arena::shape(i, m, b).map_err(of)?;
+        }
         // a name with a slip in it would do nothing, without a word
         if base.strip_prefix("textures/").is_some_and(|t| !t.strip_suffix(".png").is_some_and(|t| PICTURES.contains(&t))) || base.strip_prefix("sound/").is_some_and(|t| n != base && !t.strip_suffix(".wav").is_some_and(|t| SOUNDS.contains(&t))) { return Err(of("the game has no such picture or sound".into())) }
     }
@@ -83,7 +107,12 @@ pub fn apply(l: &mut Look, all: &[&Plugin], cfg: &Cfg, r: &mut Renderer) {
     let mut now = std::collections::BTreeMap::new();
     for (i, n) in PICTURES.iter().enumerate() {
         let f = find(&format!("textures/{n}.png"));
-        if f.as_ref().map(|f| &f.0) != l.from.get(*n) { r.skin(i, f.as_ref().and_then(|f| png(f.1).ok())) }
+        if f.as_ref().map(|f| &f.0) != l.from.get(*n) {
+            let mut p = f.as_ref().and_then(|f| png(f.1).ok());
+            // nobody sees through a cycle's wall: the original's lets no light through either
+            if *n == "dir_wall" { for a in p.iter_mut().flat_map(|p| p.2.iter_mut().skip(3).step_by(4)) { *a = 255 } }
+            r.skin(i, p)
+        }
         if let Some(f) = f { now.insert(n.to_string(), f.0); }
     }
     for (i, n) in SOUNDS.iter().enumerate() {
@@ -91,14 +120,22 @@ pub fn apply(l: &mut Look, all: &[&Plugin], cfg: &Cfg, r: &mut Renderer) {
         if f.as_ref().map(|f| &f.0) != l.from.get(*n) { audio::skin(i, f.as_ref().and_then(|f| wav(f.1).ok())) }
         if let Some(f) = f { now.insert(n.to_string(), f.0); }
     }
+    for (i, n) in arena::MODELS.iter().enumerate() {
+        let f = [".obj", ".mod"].iter().find_map(|e| find(&format!("models/{n}{e}")));
+        if f.as_ref().map(|f| &f.0) != l.from.get(&format!("model {n}")) { r.shape(i, f.as_ref().and_then(|f| arena::shape(i, &f.0, f.1).ok())) }
+        if let Some(f) = f { now.insert(format!("model {n}"), f.0); }
+    }
+    r.arena = find("arena.json").and_then(|f| arena::read(f.1).ok()).map(std::rc::Rc::new);
     l.from = now;
     let mut words = vec![];
     let (mut table, mut style) = (String::new(), Style::default());
     for p in all {
         if let Some(b) = p.files.get("language.txt") { words.extend(language(b).unwrap_or_default()) }
         if let Some(b) = p.files.get("menus.txt") { table += &menus(b).unwrap_or_default() }
-        for n in ["style.json".to_string(), format!("presets/{}/style.json", p.preset(cfg))] { if let Some(s) = p.files.get(&n).and_then(|b| super::pack::style(b).ok()) { for (k, c) in s.colors { style.colors.retain(|x| x.0 != k); style.colors.push((k, c)) } if s.mouse.is_some() { style.mouse = s.mouse } } }
+        for n in ["style.json".to_string(), format!("presets/{}/style.json", p.preset(cfg))] { if let Some(s) = p.files.get(&n).and_then(|b| super::pack::style(b).ok()) { for (k, c) in s.colors { style.colors.retain(|x| x.0 != k); style.colors.push((k, c)) } style.mouse = s.mouse.or(style.mouse); style.left = s.left.or(style.left); style.proportional = s.proportional.or(style.proportional); style.rows = s.rows.or(style.rows); } }
     }
+    // the letters' widths come from the pictures of the font that counts now
+    crate::text::proportional(if style.proportional == Some(true) { r.fonts([0, 1].map(|i| find(&format!("textures/{}.png", PICTURES[i])).and_then(|f| png(f.1).ok()))) } else { None });
     let own = words.is_empty() && table.is_empty() && style == Style::default();
     if own && l.own { return }
     l.own = own;
@@ -117,15 +154,15 @@ pub fn undo(file: &std::path::Path, cfg: &mut Cfg) {
         let w: Vec<&str> = l.split('\t').collect();
         let [k, old, new] = w[..] else { continue };
         if k == "KEYBOARD" { if list(&cfg.binds) == new { cfg.binds = old.split(',').filter_map(|b| b.split_once('=')).filter_map(|(c, a)| Some((c.parse().ok()?, a.to_string()))).collect() } }
-        else if preset_may(k) && cfg.s(k) == new { cfg.set(k, old) }
+        else if !never(k) && cfg.s(k) == cfg::read(new) { cfg.set(k, &cfg::read(old)) }
     }
     let _ = std::fs::remove_file(file);
 }
 pub fn choose(p: &Plugin, name: &str, file: &std::path::Path, cfg: &mut Cfg) {
     undo(file, cfg);
-    let Some((set, keys)) = p.files.get(&format!("presets/{name}/settings.cfg")).and_then(|b| preset(b).ok()) else { return };
+    let Some((set, keys)) = p.files.get(&format!("presets/{name}/settings.cfg")).and_then(|b| preset(b, p.host.info.may("config")).ok()) else { return };
     let mut o = String::new();
-    for (k, v) in set { let old = cfg.s(&k).to_string(); if old != v { cfg.set(&k, &v); o += &format!("{k}\t{old}\t{v}\n") } }
+    for (k, v) in set { let old = cfg.s(&k).to_string(); if old != v && !old.contains('\t') { cfg.set(&k, &v); o += &format!("{k}\t{}\t{}\n", cfg::write(&old), cfg::write(&v)) } }
     if !keys.is_empty() {
         let old = list(&cfg.binds);
         // the preset says where its actions are; keys it does not speak of stay
@@ -146,7 +183,9 @@ mod tests {
         assert!(menus(b"= main t\n! plug:my-ui:page a b\n! plugins a b net\n").is_ok());
     }
     #[test] fn a_preset_comes_and_goes() {
-        for l in ["PLAYER_1 x", "USER_1 a@b", "FULLSCREEN 1", "WINDOW_SIZE 1", "CLIENT_PORT 1", "CAMERA_IMPORTED 0", "SPARKS on", "SPARKS", "PING_CHARITY 1", "KEYBOARD SCANCODE_A PLAYER_BIND QUIT 1", "RCL_PLUGINS_ON x"] { assert!(preset(l.as_bytes()).is_err(), "{l}") }
+        for l in ["PLAYER_1 1", "PASSWORD_STORAGE 1", "MASTER_SERVER 1", "BOOKMARK_0_PORT 1", "PORT_MIN 2000", "RCL_PLUGINS_ON 1", "INSTANT_CHAT_STRING_1_1 /login x", "INSTANT_CHAT_STRING_1_99 x", "WINDOW_SIZE 1 x 1", "MAX_FPS fast", "NOBODY 1"] { assert!(preset(l.as_bytes(), true).is_err(), "{l}") }
+        for l in ["MAX_FPS 240", "WINDOW_SIZE 1920 x 1080", "FULLSCREEN 1", "INSTANT_CHAT_STRING_1_1 good game", "INSTANT_CHAT_STRING_1_2 /team left", "SILENCE_ENEMIES 1", "COLOR_R_1 3"] { assert!(preset(l.as_bytes(), true).is_ok() && preset(l.as_bytes(), false).is_err(), "{l}") }
+        for l in ["PLAYER_1 x", "USER_1 a@b", "FULLSCREEN 1", "WINDOW_SIZE 1", "CLIENT_PORT 1", "CAMERA_IMPORTED 0", "SPARKS on", "SPARKS", "PING_CHARITY 1", "KEYBOARD SCANCODE_A PLAYER_BIND QUIT 1", "RCL_PLUGINS_ON x"] { assert!(preset(l.as_bytes(), false).is_err(), "{l}") }
         let mut p = Plugin::default();
         p.files = std::rc::Rc::new([("presets/a/settings.cfg".to_string(), b"START_FOV_1 110 # wide\nSPARKS 0\nKEYBOARD SCANCODE_A PLAYER_BIND CYCLE_TURN_LEFT 1\n".to_vec()), ("presets/b/settings.cfg".into(), b"START_FOV_1 70\n".to_vec())].into());
         let f = std::env::temp_dir().join(format!("rcl-undo-{}", std::process::id()));
@@ -157,6 +196,14 @@ mod tests {
         c.set("SPARKS", "1"); c.set("SPARKS", "0");
         choose(&p, "b", &f, &mut c);
         assert_eq!((c.i("START_FOV_1"), c.i("SPARKS"), &c.binds), (70, 1, &before));
+        // texts with spaces and line ends come back as they were
+        let mut q = Plugin::default();
+        q.host.info.may = vec!["config".into()];
+        q.files = std::rc::Rc::new([("presets/a/settings.cfg".to_string(), b"INSTANT_CHAT_STRING_1_1 good game\nWINDOW_SIZE 1920 x 1080\n".to_vec())].into());
+        let g = f.with_extension("2");
+        c.set("INSTANT_CHAT_STRING_1_1", "a \\ \"b\"\n c "); let size = c.s("WINDOW_SIZE").to_string();
+        choose(&q, "a", &g, &mut c); assert_eq!((c.s("INSTANT_CHAT_STRING_1_1"), c.s("WINDOW_SIZE")), ("good game", "1920 x 1080"));
+        undo(&g, &mut c); assert_eq!((c.s("INSTANT_CHAT_STRING_1_1"), c.s("WINDOW_SIZE")), ("a \\ \"b\"\n c ", &*size));
         c.set("START_FOV_1", "85"); undo(&f, &mut c);
         assert_eq!((c.i("START_FOV_1"), f.exists()), (85, false));
     }

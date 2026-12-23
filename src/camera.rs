@@ -337,7 +337,7 @@ fn around(w: &World, rims: &Rims, now: f64, p: V2, target: V2, o: V2, d: V2, rat
     if best.0 > 0.001 { best.1 } else { p }
 }
 
-fn matrix(p: V2, z: f64, d: V2, rise: f64, top: V2, x: f64, y: f64, near: f64) -> [f32; 16] {
+pub fn matrix(p: V2, z: f64, d: V2, rise: f64, top: V2, x: f64, y: f64, near: f64) -> [f32; 16] {
     let c = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
     let u = |a: [f64; 3]| { let l = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt().max(1e-12); a.map(|q| q / l) };
     let f = u([d.x, d.y, rise]);

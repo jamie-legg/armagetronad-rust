@@ -28,6 +28,34 @@ pub fn aspect_w(size: (i32, i32)) -> f32 { (4.0 / 3.0 * size.1 as f32 / size.0 a
 /// Moves a place to the middle of a screen dot.
 pub fn pixelize(x: f32, n: i32) -> f32 { 2.0 * ((0.5 * x * n as f32) as i32 as f32 + 0.5) / n as f32 }
 
+// ---- letters as wide as they are, for a plugin's font ----
+type Widths = Box<[(f32, f32); 256]>;
+thread_local! { static OWN: std::cell::RefCell<Option<Widths>> = const { std::cell::RefCell::new(None) }; }
+/// From now on single lines are set with each letter's own width, found in the two pictures; None: all as wide, as in the original.
+pub fn proportional(p: Option<[crate::tex::Picture; 2]>) {
+    let own = p.map(|p| {
+        let mut o: Widths = Box::new([(0.0, 0.45); 256]);
+        for (n, (w, h, px)) in p.iter().enumerate() {
+            let (cw, ch) = ((*w / 16).max(1) as usize, (*h / 8).max(1) as usize);
+            for c in 0..128 {
+                let used = |x: usize| (0..ch).any(|y| px.get(((c / 16 * ch + y) * *w as usize + c % 16 * cw + x) * 4 + 3).is_some_and(|a| *a > 40));
+                if let (Some(a), Some(b)) = ((0..cw).find(|x| used(*x)), (0..cw).rev().find(|x| used(*x))) { o[n * 128 + c] = (a as f32 / cw as f32 - 0.06, (b + 1 - a) as f32 / cw as f32 + 0.12) }
+            }
+        }
+        // figures stay in columns
+        let most = (48..58).fold(0.0f32, |m, i| m.max(o[i].1));
+        for q in &mut o[48..58] { *q = (q.0 - (most - q.1) * 0.5, most) }
+        o
+    });
+    OWN.with(|o| *o.borrow_mut() = own)
+}
+pub fn proportional_on() -> bool { OWN.with(|o| o.borrow().is_some()) }
+/// Where a letter starts in its cell and how far the next one is, both in cells.
+fn advance(c: u8) -> (f32, f32) { OWN.with(|o| o.borrow().as_ref().map_or((0.0, 1.0), |o| o[c as usize])) }
+fn byte(k: char) -> u8 { if (k as u32) < 256 { k as u8 } else { b'?' } }
+/// How many cells a line fills.
+pub fn cells(s: &str) -> f32 { s.chars().map(|k| advance(byte(k)).1).sum() }
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Codes { Use, Show, Ignore }
 
@@ -35,11 +63,13 @@ pub struct Field {
     pub left: f32, pub top: f32, pub cw: f32, pub ch: f32, pub width: i32, pub indent: i32,
     pub base: [f32; 3], pub alpha: f32, col: [f32; 3], small: bool, x: i32, pub line: i32,
     pub cursor: Option<(u8, usize)>,
+    /// where the next letter goes when each has its own width
+    pen: Option<f32>,
 }
 impl Field {
     pub fn new(size: (i32, i32), left: f32, top: f32, cw: f32, ch: f32) -> Field {
         let (w, h) = (size.0 as f32, size.1 as f32);
-        let mut f = Field { left, top, cw, ch, width: 0, indent: 0, base: [1.0; 3], alpha: 1.0, col: [1.0; 3], small: cw * w < 20.0 || ch * h < 40.0, x: 0, line: 0, cursor: None };
+        let mut f = Field { left, top, cw, ch, width: 0, indent: 0, base: [1.0; 3], alpha: 1.0, col: [1.0; 3], small: cw * w < 20.0 || ch * h < 40.0, x: 0, line: 0, cursor: None, pen: None };
         if cw * w <= 10.0001 { f.cw = 10.0 / w; f.left = pixelize(left, size.0) }
         if ch * h <= 16.0001 { f.ch = 16.0 / h; f.top = pixelize(top, size.1) }
         f.width = ((1.0 - left) / f.cw) as i32;
@@ -93,28 +123,35 @@ impl Renderer {
     }
     fn put(&mut self, f: &mut Field, k: char) {
         let c = if (k as u32) < 256 { k as u8 } else { b'?' };
-        let (l, t) = (f.left + f.x as f32 * f.cw, f.top - f.line as f32 * f.ch);
+        let (mut l, t) = (f.left + f.x as f32 * f.cw, f.top - f.line as f32 * f.ch);
         f.x += 1;
+        if let Some(p) = &mut f.pen { let (a, w) = advance(c); l = f.left + (*p - a) * f.cw; *p += w }
         if c == 32 { return }
+        if self.ink { let q = crate::arena::ink(f.col); return self.glyph(c, l, t, f.cw, f.ch, f.small && f.pen.is_none(), [q[0], q[1], q[2], f.alpha]) }
         let q = f.col;
         // dark letters stand on a white copy of themselves
         if (q[0] < 0.5 && q[1] < 0.5 && q[2] < 0.5) || q[0] + q[1] + q[2] < 0.7 { self.glyph(c, l + 0.0025, t - 0.0025, f.cw, f.ch, f.small, [1.0, 1.0, 1.0, f.alpha]) }
-        self.glyph(c, l, t, f.cw, f.ch, f.small, [q[0], q[1], q[2], f.alpha]);
+        self.glyph(c, l, t, f.cw, f.ch, f.small && f.pen.is_none(), [q[0], q[1], q[2], f.alpha]);
     }
     /// Letters as they are, without colour codes: from the left, `h` high and half as wide.
     pub fn letters(&mut self, x: f32, top: f32, w: f32, h: f32, s: &str, c: C4) {
-        let small = w * (self.size.0 as f32) < 20.0 || h * (self.size.1 as f32) < 40.0;
-        for (i, k) in s.chars().enumerate() { if k != ' ' { self.glyph(if (k as u32) < 256 { k as u8 } else { b'?' }, x + i as f32 * w, top, w, h, small, c) } }
+        let small = !proportional_on() && (w * (self.size.0 as f32) < 20.0 || h * (self.size.1 as f32) < 40.0);
+        let mut x = x;
+        for k in s.chars() { let k = byte(k); let (a, n) = advance(k); if k != b' ' { self.glyph(k, x - a * w, top, w, h, small, c) } x += n * w }
     }
     /// One line around `x`: -1 starts there, 0 centres, 1 ends there. It shrinks when it does not fit.
     #[allow(clippy::too_many_arguments)]
     pub fn text(&mut self, x: f32, y: f32, mut w: f32, mut h: f32, s: &str, center: i32, c: C4, cursor: Option<(u8, usize)>, codes: Codes) {
-        let n = if codes == Codes::Use { len(s) } else { s.chars().count() } as f32;
+        let own = proportional_on() && cursor.is_none() && codes == Codes::Use;
+        // such letters keep their own shape: a cell of the picture is half as wide as it is high
+        if own { w = h * 0.5 * self.size.1 as f32 / self.size.0 as f32 }
+        let n = if own { cells(&plain(s)) } else if codes == Codes::Use { len(s) as f32 } else { s.chars().count() as f32 };
         let room = match center { -1 => 0.9 - x, 0 => 1.9, _ => x + 0.9 };
         let top = y + h * 0.5;
         if n * w > room { h *= room / (n * w); w = room / n }
         let mut f = Field::new(self.size, x - (center + 1) as f32 * n * 0.5 * w, y + h * 0.5, w, h).color([c[0], c[1], c[2]], c[3]);
         f.width = if center == -1 { ((0.95 - x) / f.cw) as i32 } else { 10000 };
+        if own { f.pen = Some(0.0); f.width = 10000; f.cw = w; f.ch = h; f.top = top }
         if (f.width as f32) < n { f.top = top }
         f.indent = 5; f.cursor = cursor;
         self.write(&mut f, s, codes);

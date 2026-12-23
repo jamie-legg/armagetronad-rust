@@ -210,9 +210,10 @@ pub fn wav(b: &[u8]) -> R<(Vec<f32>, f64)> {
 }
 
 // ---- plugin.json ----
-pub const MAY: [(&str, &str); 10] = [
+pub const MAY: [(&str, &str); 11] = [
     ("hud", "draw over the game and the menus"), ("game", "see what the score table and your gauges show"), ("chat", "read, change and hide chat lines"), ("menu", "add pages to the menu"), ("settings", "remember its own settings"),
     ("sound", "play its sounds"), ("web", "use the internet, only at"), ("join", "take you to a server when you press its button or key"), ("server", "know which server you are on, and the ticket it gave you"),
+    ("config", "change settings beyond how the game looks and sounds, with its presets"),
     ("practice", "see every cycle, in local games only"),
 ];
 #[derive(Clone, Default, Debug)]
@@ -257,25 +258,25 @@ pub fn info(f: &Files, id: &str) -> R<Info> {
     for a in list("actions")? { let (k, n) = (a.get("id").str(), a.get("name").str()); if !key_ok(k) || n.is_empty() || n.chars().count() > 40 { return Err("one of its actions has no good id or name".into()) } o.actions.push((k.into(), plain(n, 40))) }
     let script = f.get("main.lua");
     if script.is_some_and(|s| s.len() > 256_000) { return Err("its main.lua is larger than 256 KB".into()) }
-    if script.is_none() && !(o.may.is_empty() && o.actions.is_empty()) { return Err("it asks for permissions but has no main.lua".into()) }
+    if script.is_none() && !(o.may.iter().all(|m| m == "config") && o.actions.is_empty()) { return Err("it asks for permissions but has no main.lua".into()) }
     // reading, then using, a file that is wrong is one step too late
     let mut dots = 0;
     for (n, b) in f {
         let of = |e: String| format!("{n}: {e}");
         let last = n.rsplit('/').next().unwrap_or("");
-        if n.ends_with(".png") { let p = png(b).map_err(of)?; dots += p.0 * p.1; if dots > 32 << 20 { return Err("its pictures are too large together".into()) } } else if n.ends_with(".wav") { wav(b).map_err(of)?; } else if last == "style.json" { style(b).map_err(of)?; }
+        if n.ends_with(".png") { let p = png(b).map_err(of)?; dots += p.0 * p.1; if dots > 32 << 20 { return Err("its pictures are too large together".into()) } } else if n.ends_with(".wav") { wav(b).map_err(of)?; } else if last == "style.json" { style(b).map_err(of)?; } else if last == "arena.json" { crate::arena::read(b).map_err(of)?; }
         else if n == "language.txt" { language(b).map_err(of)?; }
     }
     Ok(o)
 }
 #[derive(Clone, Default, PartialEq, Debug)]
-pub struct Style { pub colors: Vec<(String, [f32; 3])>, pub mouse: Option<bool> }
-pub const COLORS: [&str; 5] = ["title", "text", "selected", "help", "arrows"];
+pub struct Style { pub colors: Vec<(String, [f32; 3])>, pub mouse: Option<bool>, pub left: Option<bool>, pub proportional: Option<bool>, pub rows: Option<f32> }
+pub const COLORS: [&str; 7] = ["title", "text", "selected", "help", "arrows", "panel", "bar"];
 pub fn color(s: &str) -> Option<[f32; 3]> { let h = s.strip_prefix('#').filter(|h| h.len() == 6 && h.bytes().all(|c| c.is_ascii_hexdigit()))?; let n = u32::from_str_radix(h, 16).ok()?; Some([16, 8, 0].map(|k| (n >> k & 255) as f32 / 255.0)) }
 pub fn style(b: &[u8]) -> R<Style> {
     let Some(Json::Obj(v)) = Json::parse(b) else { return Err("cannot be read".into()) };
     let mut o = Style::default();
-    for (k, v) in v { match v { Json::Bool(m) if k == "mouse" => o.mouse = Some(m), Json::Str(s) if COLORS.contains(&&*k) => o.colors.push((k, color(&s).ok_or("a colour is \"#RRGGBB\"")?)), _ => return Err(format!("there is no {}", plain(&k, 40))) } }
+    for (k, v) in v { match v { Json::Bool(m) if k == "mouse" => o.mouse = Some(m), Json::Bool(m) if k == "left" => o.left = Some(m), Json::Bool(m) if k == "proportional" => o.proportional = Some(m), Json::Num(n) if k == "rows" => { if !(0.4..=1.5).contains(&n) { return Err("rows is a number from 0.4 to 1.5".into()) } o.rows = Some(n as f32) } Json::Str(s) if COLORS.contains(&&*k) => o.colors.push((k, color(&s).ok_or("a colour is \"#RRGGBB\"")?)), _ => return Err(format!("there is no {}", plain(&k, 40))) } }
     Ok(o)
 }
 /// `name<tab or space>text` lines, the names being those of the game's lang.txt. Data only: a line cannot name another file.

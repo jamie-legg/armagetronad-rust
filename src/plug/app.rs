@@ -220,8 +220,11 @@ impl App {
     /// A row of a plugin's page, or its own switch, was changed by the player.
     pub fn plug_set(&mut self, k: &str) {
         let v = self.cfg.s(k).to_string();
-        if let Some(id) = k.strip_prefix(".PLUGON:") { return self.plug.switch(id, v == "1", &mut self.cfg) }
-        if let Some(id) = k.strip_prefix(".PLUGPRE:") { return self.plug.choose(id, &v, &mut self.cfg) }
+        let window = |c: &Cfg| ["FULLSCREEN", "WINDOW_SIZE", "ARMAGETRON_VSYNC"].map(|k| c.s(k).to_string());
+        let was = window(&self.cfg);
+        if let Some(id) = k.strip_prefix(".PLUGON:") { self.plug.switch(id, v == "1", &mut self.cfg) }
+        if let Some(id) = k.strip_prefix(".PLUGPRE:") { self.plug.choose(id, &v, &mut self.cfg) }
+        if window(&self.cfg) != was { self.window = true; self.full = true }
         let Some((id, k)) = k.strip_prefix(".PLUG:").and_then(|r| r.split_once(':')) else { return };
         let Some(i) = self.plug.find(id).filter(|i| self.plug.all[*i].running) else { return };
         let h = &mut self.plug.all[i].host;

@@ -153,11 +153,11 @@ impl Host {
             F::Text => {
                 self.drawing()?;
                 let (x, y, s, size, c) = (a.px(0)?, a.px(1)?, a.line(2, 500)?, a.px(3)?.clamp(6.0, 400.0), a.color(4, 5)?);
-                let w = s.chars().count() as f32 * size * 0.5;
+                let w = crate::text::cells(&s) * size * 0.5;
                 let x = match a.bytes(6) { None | Some(b"left") => x, Some(b"centre") => x - w * 0.5, Some(b"right") => x - w, _ => return Err(a.need(6, "\"left\", \"centre\" or \"right\"")) };
                 self.draw.push(Draw::Text(x, y, size, s, c))
             }
-            F::TextWidth => { o.num(a.line(0, 500)?.chars().count() as f64 * a.num(1)?.clamp(6.0, 400.0) * 0.5); }
+            F::TextWidth => { o.num(crate::text::cells(&a.line(0, 500)?) as f64 * a.num(1)?.clamp(6.0, 400.0) * 0.5); }
             F::Rect => { self.drawing()?; self.draw.push(Draw::Rect([a.px(0)?, a.px(1)?, a.px(2)?, a.px(3)?], a.color(4, 5)?)) }
             F::Line => { self.drawing()?; self.draw.push(Draw::Line([a.px(0)?, a.px(1)?, a.px(2)?, a.px(3)?], a.px(4)?.clamp(0.0, 200.0), a.color(5, 6)?)) }
             F::Image => { self.drawing()?; let p = a.line(0, 100)?; if !p.ends_with(".png") || !self.files.contains_key(&p) { return Err(a.need(0, "a .png of this plugin")) } self.draw.push(Draw::Image(p, [a.px(1)?, a.px(2)?, a.px(3)?, a.px(4)?], a.opt(5, 1.0)?.clamp(0.0, 1.0) as f32)) }

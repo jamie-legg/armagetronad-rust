@@ -12,7 +12,7 @@ fn line(l: &str) -> Option<(&str, String)> {
     Some((k, read(v)))
 }
 /// A value as the original writes it: a backslash before each space, quote and backslash of the text (tString.cpp).
-fn read(v: &str) -> String {
+pub fn read(v: &str) -> String {
     let (mut o, mut keep) = (String::new(), 0);
     let mut c = v.trim_start().chars();
     while let Some(x) = c.next() {
@@ -24,7 +24,7 @@ fn read(v: &str) -> String {
     o.truncate(keep);
     o
 }
-fn write(v: &str) -> String {
+pub fn write(v: &str) -> String {
     let mut o = String::new();
     for c in v.chars() { match c { '\n' => o += "\\n", ' ' | '"' | '\'' | '\\' => { o.push('\\'); o.push(c) } c => o.push(c) } }
     o

@@ -410,6 +410,14 @@ impl World {
     }
     /// For syncs: simulate without remembered turns.
     pub fn coast(&mut self, i: usize, t: f64) { if self.cyc[i].alive && t > self.cyc[i].time { self.steps(i, t); } }
+    /// The same in steps of 5 ms, for what we ride again after a correction: those are the original's at 2,000 frames
+    /// a second (SYNC_FF). In long steps the rubber recovers too much, and we forget when it ran out.
+    pub fn coast_finely(&mut self, i: usize, t: f64) {
+        let from = self.cyc[i].time;
+        // equal steps: a last one of no length would look like a moment without need for rubber
+        let n = ((t - from) / 0.005).ceil();
+        for k in 1..=n as i32 { if self.cyc[i].alive { self.steps(i, from + (t - from) * k as f64 / n); } }
+    }
 
     pub fn die(&mut self, i: usize) {
         let r = self.set.explosion;

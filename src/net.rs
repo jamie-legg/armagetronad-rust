@@ -708,12 +708,12 @@ impl Client {
                     let v = (c.speed() * c.rubber_speed).max(0.05);
                     let to = if near { dt - slack } else { (c.time + left / v).min(dt + slack) };
                     let to = hold(to, c.time + 1e-5, c.time + 0.02).min(until);
-                    self.world.coast(i, to);
+                    self.world.coast_finely(i, to);
                 }
                 if turn != 0 && self.world.turned(self.world.cyc[i].wind, turn) == dw { self.world.do_turn(i, turn) }
                 self.world.set_brake(i, br);
             }
-            self.world.coast(i, until);
+            self.world.coast_finely(i, until);
             let c = &mut self.world.cyc[i];
             c.turn_l = was.turn_l; c.turn_r = was.turn_r;
             if c.deplete > 0.0 && was.deplete > 0.0 { c.deplete = was.deplete }
@@ -735,7 +735,7 @@ impl Client {
         let mut d = vec![];
         put_coord(&mut d, c.pos); put_coord(&mut d, c.dir); put_real(&mut d, c.dist);
         // a turn made after the rubber ran out is dated to the end of the step in which it did (gDestination::CopyFrom;
-        // Move has set lastTime by then). That is just too late for the server, so it saves nobody, as in the original
+        // Move has set lastTime by then). The server allows about half a millisecond, so it saves some, as in the original
         let time = if c.deplete > 0.0 { c.deplete } else { c.time };
         d.push(c.braking as u16 | (self.chatting as u16) << 1); d.push(c.id); put_real(&mut d, time); d.push(c.turns);
         let (pos, braking, wind) = (c.pos, c.braking, c.wind);
@@ -932,6 +932,44 @@ mod tests {
         c.world.coast(i, t + 0.004);
         c.report(i, 1);
         assert!((sent(&c) - t - 0.004).abs() < 1e-4, "with rubber again, turns count from now");
+    }
+    /// The server's corrections while the rubber runs out must not move the moment it is gone: a late turn is dated to
+    /// it, and the server allows half a millisecond.
+    #[test]
+    fn a_correction_does_not_move_the_moment_the_rubber_ran_out() {
+        let ride = |told: &[(f64, f64)]| {
+            let mut c = Client::connect("127.0.0.1:9", "player", [1, 2, 3]).unwrap();
+            c.my_player = 7;
+            cycle(&mut c, 100, 7, true);
+            c.world.rim.push((v2(80.0, -100.0), v2(80.0, 100.0))); c.world.bounds();
+            c.world.cyc[0].remote = true;
+            // where the bike was, every half millisecond; the server tells us some of it, later
+            let (mut then, mut n) = (vec![], 10);
+            for k in 1..6000 {
+                let t = 1.0 + k as f64 * 0.0005;
+                c.world.coast(0, t);
+                let q = &c.world.cyc[0];
+                then.push((t, q.pos, q.speed(), q.dist, q.rubber, q.malus, q.deplete));
+                for &(at, heard) in told {
+                    if (heard - t).abs() > 0.0002 { continue }
+                    let (t, p, v, d, r, m, _) = then[((at - 1.0) / 0.0005).round() as usize - 1];
+                    let mut o = vec![100]; put_real(&mut o, t); put_coord(&mut o, v2(1.0, 0.0)); put_coord(&mut o, p); put_real(&mut o, v); o.push(1); put_real(&mut o, d); o.extend([0, 1, 0]);
+                    put_coord(&mut o, v2(50.0, 50.0)); o.extend([(r / (c.world.set.rubber + 0.1) * 65535.0).round() as u16, (65535.0 / (1.0 + m)).round() as u16, 0, 65535]);
+                    n += 1; c.message(24, n, &o);
+                }
+                if q_empty(&c) && then.last().unwrap().6 > 0.0 && t > then.iter().find(|x| x.6 > 0.0).unwrap().0 + 0.2 { break }
+            }
+            c.world.cyc[0].deplete
+        };
+        fn q_empty(c: &Client) -> bool { c.world.cyc[0].deplete > 0.0 }
+        let alone = ride(&[]);
+        assert!(alone > 1.5, "{alone}");
+        // one before the rubber is gone and one after it, each heard a tenth of a second later
+        let (a, b) = (((alone - 0.12) * 2000.0).round() / 2000.0, ((alone - 0.05) * 2000.0).round() / 2000.0);
+        for told in [vec![(a, a + 0.1)], vec![(b, b + 0.1)], vec![(a, a + 0.1), (b, b + 0.1), (b + 0.02, b + 0.12)]] {
+            let with = ride(&told);
+            assert!((with - alone).abs() < 0.0006, "{:.2} ms later", (with - alone) * 1000.0);
+        }
     }
     /// Who joins in the middle of a round must not ride in the built-in map until the next one.
     #[test]

@@ -28,7 +28,8 @@ tell us.
 SETTINGS
 The first start copies your keys, camera and other settings from Armagetron Experimental if you
 have it, and changes nothing there. Saved passwords are not copied. Without it you start with
-default keys. Change them under Player Setup, Input Configuration.
+the original's arrow keys and the RCL camera. Change them under Player Setup.
+An AI agent can set up keys and camera for you: give it AGENT-SETUP.md from this folder.
 Settings are kept in user.cfg next to rcl.exe. Delete that file to start over.
 
 UPDATE
@@ -83,6 +84,7 @@ def main():
         "rcl.exe": exe,
         "README.txt": README.format(id=name).replace("\n", "\r\n").encode(),
         "COPYING.txt": (src / "COPYING").read_bytes(),
+        "AGENT-SETUP.md": (src / "AGENT-SETUP.md").read_bytes(),
         "PLUGINS.md": (src / "PLUGINS.md").read_bytes(),
     }
     a = src / "AUTHORS"

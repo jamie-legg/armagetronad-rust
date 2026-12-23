@@ -48,7 +48,7 @@ pub struct Client {
     unacked: Vec<Sent>, acks: Vec<u16>, high: u16, recent: VecDeque<u16>, packet: Vec<u16>,
     pub ping: f64, pg: Ping,
     ids: VecDeque<u16>, asked: f64,
-    state: u16, state_next: u16, clock: Option<(f64, f64)>, synced: Option<f64>, count: i32, fetching: Option<Receiver<Result<String, String>>>,
+    state: u16, state_next: u16, clock: Option<(f64, f64)>, synced: Option<f64>, count: i32, fetching: Option<Receiver<Result<String, String>>>, remap: bool,
     pub players: BTreeMap<u16, Player>, pub teams: BTreeMap<u16, Team>, pub zones: Vec<Zone>,
     kinds: BTreeMap<u16, u16>, sync_ids: BTreeMap<u16, u32>, wide: Wide, walls: BTreeMap<u16, NetWall>, wall_holes: BTreeMap<u16, Vec<Hole>>, dests: VecDeque<Dest>,
     pub my_player: u16, pub name: String, pub color: [u16; 3],
@@ -127,6 +127,8 @@ pub fn six(x: f64) -> String {
     let cut = |s: &str| if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s.to_string() };
     if (-4..6).contains(&e) { cut(&format!("{x:.*}", (5 - e) as usize)) } else { format!("{}e{}{:02}", cut(m), if e < 0 { '-' } else { '+' }, e.abs()) }
 }
+/// The settings an arena is made from.
+const ARENA: [&str; 5] = ["MAP_FILE", "MAP_URI", "RESOURCE_REPOSITORY_SERVER", "REAL_ARENA_SIZE_FACTOR", "ARENA_AXES"];
 fn after(a: u16, b: u16) -> bool { let d = a.wrapping_sub(b); d > 0 && d < 10000 }
 
 /// Message numbers are 16 bits and wrap every 65536 messages, minutes on a full server. What must be
@@ -164,7 +166,7 @@ impl Client {
             sock, addr, t0: Instant::now(), phase: Phase::Login, me: 0, next_id: 17, last_rx: 0.0, next_login: 0.0, start: 0.0, joined: 0.0,
             salt: std::array::from_fn(|_| r.u() as u16),
             unacked: vec![], acks: vec![], high: 0, recent: VecDeque::new(), packet: vec![], ping: 0.1, pg: Ping::new(),
-            ids: VecDeque::new(), asked: -9.0, state: 0, state_next: 0, clock: None, synced: None, count: 0, fetching: None,
+            ids: VecDeque::new(), asked: -9.0, state: 0, state_next: 0, clock: None, synced: None, count: 0, fetching: None, remap: false,
             players: BTreeMap::new(), teams: BTreeMap::new(), zones: vec![], kinds: BTreeMap::new(), sync_ids: BTreeMap::new(), wide: Wide::new(), walls: BTreeMap::new(),
             wall_holes: BTreeMap::new(), dests: VecDeque::new(), my_player: 0, name: name.into(), color,
             out: vec![], team_name: String::new(), spectator: false, chatting: false, told: String::new(), tail: String::new(), list: None, world: World::new(set), ordered: BTreeMap::new(), count_ids: 0, doubt: false, traffic: ([0; 2], [0; 2], None), stats: Stats::default(),
@@ -440,6 +442,7 @@ impl Client {
         match slot { Some(Slot::F(f)) => *f = x, Some(Slot::I(f)) => *f = x as i32, Some(Slot::B(f)) => *f = x != 0.0, Some(Slot::S(f)) => *f = now.clone(), None => {} }
         let far = |a: f64, b: f64| 1000.0 * (a - b).abs() > a.abs() + b.abs();
         if row.is_some() && (if kind == b'F' { far(x, was.parse().unwrap_or(0.0)) } else { now != was }) { self.say(&format!("0xff4c4c{}", tell("nconfig_value_changed", &[&name, &was, &now]))) }
+        self.remap |= now != was && ARENA.contains(&&*name);
         self.ordered.insert(name, (id, now));
     }
     /// What went over the line since the last time, said when an arena is made (sn_Statistics).
@@ -661,7 +664,7 @@ impl Client {
             if mine { c.segs.retain(|s| s.net != 0 || s.d1 <= dist - run + 0.5) }
             c.pos = pos; c.dir = nd; c.wind = wind; c.vspeed = speed.max(0.01); c.accel = 0.0; c.last_ts = 0.0;
             c.time = time; c.dist = dist; c.turns = turns.max(1); c.braking = braking; c.brake_res = brake;
-            c.rubber = rub; c.malus = malus; c.rubber_speed = 1.0;
+            c.rubber = rub; c.malus = malus; c.rubber_speed = 1.0; c.deplete = 0.0;
             c.turn_pos = tpos; c.tail = tpos; c.tail_dist = dist - run; c.tail_time = time - run / speed.max(1.0);
             // turns we made after this moment have not happened yet; they are ridden again below
             c.turn_l = was.turn_l.min(c.tail_time); c.turn_r = was.turn_r.min(c.tail_time);
@@ -708,6 +711,7 @@ impl Client {
             self.world.coast(i, until);
             let c = &mut self.world.cyc[i];
             c.turn_l = was.turn_l; c.turn_r = was.turn_r;
+            if c.deplete > 0.0 && was.deplete > 0.0 { c.deplete = was.deplete }
             if !first {
                 let fix = (was.pos - c.pos).len();
                 self.stats.worst_fix = self.stats.worst_fix.max(fix); self.stats.sum_fix += fix;
@@ -725,8 +729,11 @@ impl Client {
         let c = &self.world.cyc[i];
         let mut d = vec![];
         put_coord(&mut d, c.pos); put_coord(&mut d, c.dir); put_real(&mut d, c.dist);
-        d.push(c.braking as u16); d.push(c.id); put_real(&mut d, c.time); d.push(c.turns);
-        let (pos, time, braking, wind) = (c.pos, c.time, c.braking, c.wind);
+        // a turn made after the rubber ran out is dated to the end of the step in which it did (gDestination::CopyFrom;
+        // Move has set lastTime by then). That is just too late for the server, so it saves nobody, as in the original
+        let time = if c.deplete > 0.0 { c.deplete } else { c.time };
+        d.push(c.braking as u16 | (self.chatting as u16) << 1); d.push(c.id); put_real(&mut d, time); d.push(c.turns);
+        let (pos, braking, wind) = (c.pos, c.braking, c.wind);
         let id = self.send(321, d);
         self.dests.push_back(Dest { id, pos, time, turn, braking, wind });
         if self.dests.len() > 60 { self.dests.pop_front(); }
@@ -788,7 +795,8 @@ impl Client {
         self.game_states();
         self.commit_walls();
         for c in &mut self.world.cyc {
-            c.ping = self.ping;
+            // rubber goes by the ping the server has for a player, not by the one we measure
+            c.ping = self.players.get(&c.player).map_or(0.0, |p| p.ping);
             if let Some(p) = self.players.get(&c.player) { c.team = p.team; if c.name != p.name { c.name = p.name.clone() } }
         }
         let now = self.now();
@@ -822,32 +830,41 @@ impl Client {
         }
     }
 
+    /// Makes the arena the server asks for. False while its map is on the way.
+    fn arena(&mut self) -> bool {
+        if self.fetching.is_none() {
+            let s = &self.world.set;
+            let (f, u, r) = (s.map_file.clone(), s.map_uri.clone(), s.repo.clone());
+            let near = match self.addr.ip() { std::net::IpAddr::V4(a) => a.is_private() || a.is_loopback(), _ => false };
+            let (tx, rx) = channel();
+            std::thread::spawn(move || { let _ = tx.send(map::find(&f, &u, &r, near)); });
+            self.fetching = Some(rx); self.remap = false;
+        }
+        match self.fetching.as_ref().unwrap().try_recv() {
+            Ok(Ok(t)) if map::load(&mut self.world, &t) => {}
+            Ok(e) => {
+                self.say(&format!("0xff7777Map not loaded: {}", e.err().unwrap_or("it has no walls".into())));
+                self.world.rim.clear(); self.world.bounds();
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => return false,
+            Err(_) => {}
+        }
+        self.fetching = None;
+        true
+    }
     /// Walks through the server's round states, one confirmation per state.
     fn game_states(&mut self) {
         const ORDER: [u16; 9] = [7, 10, 20, 30, 35, 40, 50, 60, 70];
+        // a server does not wait until spectators know the next map: one that comes late still replaces the old one
+        if (self.remap || self.fetching.is_some()) && self.state == self.state_next && (20..=50).contains(&self.state) { self.arena(); }
         for _ in 0..12 {
             if self.state == self.state_next { return }
             let next = ORDER.iter().position(|s| *s == self.state).map_or(7, |i| ORDER[(i + 1) % ORDER.len()]);
             match next {
                 10 => {
-                    if self.fetching.is_none() {
-                        let s = &self.world.set;
-                        let (f, u, r) = (s.map_file.clone(), s.map_uri.clone(), s.repo.clone());
-                        let near = match self.addr.ip() { std::net::IpAddr::V4(a) => a.is_private() || a.is_loopback(), _ => false };
-                        let (tx, rx) = channel();
-                        std::thread::spawn(move || { let _ = tx.send(map::find(&f, &u, &r, near)); });
-                        self.fetching = Some(rx);
-                    }
-                    match self.fetching.as_ref().unwrap().try_recv() {
-                        Ok(Ok(t)) if map::load(&mut self.world, &t) => {}
-                        Ok(e) => {
-                            self.say(&format!("0xff7777Map not loaded: {}", e.err().unwrap_or("it has no walls".into())));
-                            self.world.rim.clear(); self.world.bounds();
-                        }
-                        Err(std::sync::mpsc::TryRecvError::Empty) => return,
-                        Err(_) => {}
-                    }
-                    self.fetching = None;
+                    // who joins in the middle of a round hears of the round before the map; the original waits for
+                    // all settings (sn_Connect), and servers too old to name a map do not send these at all
+                    if self.real() < self.joined + 5.0 && !ARENA.iter().all(|n| self.ordered.contains_key(*n)) || !self.arena() { return }
                     self.statistics();
                 }
                 50 => self.stats.rounds += 1,
@@ -886,6 +903,51 @@ mod tests {
         for _ in 0..50 { cycle(&mut c, 101, 8, true) }
         assert_eq!(c.world.cyc.len(), 2, "the same cycle over and over is one cycle");
         assert_eq!(c.world.cyc[c.mine().unwrap()].id, 102);
+    }
+    /// As in the original, and not a moment earlier: the server would still grant such a turn.
+    #[test]
+    fn a_turn_after_the_rubber_ran_out_is_dated_to_the_end_of_that_step() {
+        let mut c = Client::connect("127.0.0.1:9", "player", [1, 2, 3]).unwrap();
+        c.my_player = 7;
+        cycle(&mut c, 100, 7, true);
+        c.world.rim.push((v2(60.0, -100.0), v2(60.0, 100.0))); c.world.bounds();
+        c.players.insert(7, Player { ping: 0.25, ..Default::default() });
+        c.phase = Phase::Play; c.poll();
+        let i = c.mine().unwrap();
+        assert_eq!(c.world.cyc[i].ping, 0.25, "rubber goes by the ping the server has for us");
+        let sent = |c: &Client| { let s = c.unacked.iter().rev().find(|s| s.desc == 321).unwrap(); let mut r = Rd::new(&s.data); r.coord(); r.coord(); r.real(); r.u(); r.u(); r.real() };
+        let mut t = 1.0;
+        while c.world.cyc[i].deplete == 0.0 { assert!(t < 3.0); t += 0.004; c.world.coast(i, t) }
+        let out = c.world.cyc[i].deplete;
+        assert!((out - t).abs() < 1e-9 && out > 1.4);
+        for _ in 0..30 { t += 0.004; c.world.coast(i, t) }
+        c.report(i, 1);
+        assert!((sent(&c) - out).abs() < 1e-4 && c.dests.back().unwrap().time == out);
+        c.world.do_turn(i, 1);
+        c.world.coast(i, t + 0.004);
+        c.report(i, 1);
+        assert!((sent(&c) - t - 0.004).abs() < 1e-4, "with rubber again, turns count from now");
+    }
+    /// Who joins in the middle of a round must not ride in the built-in map until the next one.
+    #[test]
+    fn the_arena_waits_for_the_map_the_server_names() {
+        let mut c = Client::connect("127.0.0.1:9", "player", [1, 2, 3]).unwrap();
+        c.phase = Phase::Play; c.joined = c.real();
+        let mut n = 0;
+        let mut tell = |c: &mut Client, name: &str| {
+            let mut d = vec![]; put_str(&mut d, name);
+            match name { "ARENA_AXES" => put_int(&mut d, 4), "REAL_ARENA_SIZE_FACTOR" => put_real(&mut d, 0.25), "MAP_FILE" => put_str(&mut d, "a/square-1.0.1.aamap.xml"), _ => put_str(&mut d, "0") }
+            n += 1; c.message(60, n, &d);
+        };
+        let wait = |c: &mut Client| for _ in 0..40 { c.game_states(); std::thread::sleep(std::time::Duration::from_millis(2)) };
+        c.state_next = 50;
+        for name in ARENA { wait(&mut c); assert_eq!((c.state, c.world.rim.len()), (7, 0), "no arena before {name}"); tell(&mut c, name) }
+        wait(&mut c);
+        assert_eq!((c.state, c.world.lo.x, c.world.hi.x), (50, 0.0, 125.0));
+        // the next map comes after the round it is for has begun
+        c.world.set.map_file = "a/no-square.aamap.xml".into(); c.ordered.get_mut("MAP_FILE").unwrap().1 = "a/no-square.aamap.xml".into(); c.world.rim.clear();
+        tell(&mut c, "MAP_FILE"); wait(&mut c);
+        assert_eq!((c.state, c.world.rim.len(), c.stats.rounds), (50, 4, 1));
     }
     /// A server's word that a player is somewhere else now.
     fn moved(c: &mut Client, o: u16, y: f64, turns: u16) {

@@ -1,0 +1,723 @@
+//! A client for Armagetron Advanced 0.2.8/0.2.9 servers.
+use crate::{cfg::say as tell, local::{blend, Say}, login::*, map, math::*, scene::valid, settings::*, sim::*, text::{hex, plain}, wire::*};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
+use std::sync::mpsc::{channel, Receiver};
+use std::time::Instant;
+
+#[derive(PartialEq, Clone, Debug)]
+pub enum Phase { Login, Play, Over(String) }
+
+#[derive(Clone, Default)]
+pub struct Player { pub name: String, pub rgb: [u16; 3], pub score: i32, pub ping: f64, pub team: u16, pub chat: bool, pub spectating: bool, pub gone: bool, pub ai: bool }
+#[derive(Clone, Default)]
+pub struct Team { pub name: String, pub rgb: [u16; 3], pub score: i32 }
+#[derive(Clone, Copy, Default)]
+pub struct Zone { pub id: u16, pub color: [f32; 3], pub t0: f64, pub x: (f64, f64), pub y: (f64, f64), pub r: (f64, f64), pub rot: (f64, f64) }
+impl Zone {
+    pub fn at(f: (f64, f64), t: f64) -> f64 { f.0 + f.1 * t }
+    pub fn pos(&self, t: f64) -> V2 { v2(Self::at(self.x, t - self.t0), Self::at(self.y, t - self.t0)) }
+    pub fn radius(&self, t: f64) -> f64 { Self::at(self.r, t - self.t0) }
+}
+#[derive(Clone, Copy)]
+struct NetWall { cycle: u16, beg: V2, d0: f64, t0: f64, prelim: bool, end: V2, t1: f64, grid: bool, done: bool }
+struct Dest { id: u16, pos: V2, time: f64, turn: i32, braking: bool, wind: usize }
+/// A poll of the server; `gone` once it is decided.
+pub struct Vote { pub id: u16, pub text: String, pub more: String, pub gone: bool, at: f64 }
+/// The player's own settings that concern the server or the chat.
+#[derive(Clone, PartialEq)]
+pub struct Mine { pub user: String, pub auto: bool, pub stealth: bool, pub charity: u16, pub each: i32, pub name_team: bool, pub rate: u16, pub predict: bool, pub quiet: bool, pub bright: bool }
+impl Default for Mine { fn default() -> Mine { Mine { user: String::new(), auto: false, stealth: false, charity: 100, each: 1, name_team: false, rate: 512, predict: true, quiet: false, bright: false } } }
+impl Mine {
+    pub fn read(c: &crate::cfg::Cfg) -> Mine {
+        Mine { user: c.s("USER_1").into(), auto: c.b("AUTO_LOGIN_1"), stealth: c.b("STEALTH_1"), charity: c.i("PING_CHARITY").clamp(0, 300) as u16, each: c.i("FAV_NUM_PER_TEAM_PLAYER_1"), name_team: c.b("NAME_TEAM_AFTER_PLAYER_1"),
+            rate: c.i("MAX_IN_RATE").clamp(3, 512) as u16, predict: c.b("PREDICT_OBJECTS"), quiet: c.b("SILENCE_ENEMIES"), bright: c.b("HIGHLIGHT_NAME") }
+    }
+}
+struct Sent { id: u16, desc: u16, data: Vec<u16>, first: f64, last: f64 }
+
+#[derive(Default, Clone, Copy, Debug)]
+pub struct Stats { pub syncs: u32, pub worst_fix: f64, pub sum_fix: f64, pub turns: u32, pub walls: u32, pub rounds: u32, pub resent: u32, pub deaths: u32 }
+
+pub struct Client {
+    sock: UdpSocket, addr: SocketAddr, t0: Instant,
+    pub phase: Phase, me: u16, next_id: u16, last_rx: f64, last_login: f64, start: f64, salt: [u16; 8],
+    unacked: Vec<Sent>, acks: Vec<u16>, high: u16, recent: VecDeque<u16>, packet: Vec<u16>,
+    pub ping: f64, pvar: f64,
+    ids: VecDeque<u16>, asked: f64,
+    state: u16, state_next: u16, clock: Option<(f64, f64)>, fetching: Option<Receiver<Result<String, String>>>,
+    pub players: BTreeMap<u16, Player>, pub teams: BTreeMap<u16, Team>, pub zones: Vec<Zone>,
+    kinds: BTreeMap<u16, u16>, sync_ids: BTreeMap<u16, u16>, walls: BTreeMap<u16, NetWall>, wall_holes: BTreeMap<u16, Vec<Hole>>, dests: VecDeque<Dest>,
+    pub my_player: u16, pub name: String, pub color: [u16; 3],
+    pub out: Vec<Say>, pub team_name: String, pub spectator: bool, pub chatting: bool, told: String, tail: String, /// when set, this is a call to a master server: the servers it names
+    pub list: Option<Vec<(String, u16)>>,
+    pub world: World, pub stats: Stats,
+    pub my: Mine, version: i32, told_user: Option<String>, pub ask: Option<Request>, pub votes: Vec<Vote>, pub muted: BTreeSet<u16>, pub ended: bool,
+    ticks: Avg, steady: Avg, base: f64, last_poll: f64, frame: f64, lag: Lag,
+}
+
+/// Weighted average that forgets.
+#[derive(Default)]
+struct Avg { w: f64, s: f64, q: f64, w2: f64 }
+impl Avg {
+    fn add(&mut self, v: f64, w: f64) { self.w += w; self.s += w * v; self.q += w * v * v; self.w2 += w * w }
+    fn fade(&mut self, d: f64) { let f = 1.0 / (1.0 + d); self.w *= f; self.s *= f; self.q *= f; self.w2 *= f * f }
+    fn mean(&self) -> f64 { if self.w > 0.0 { self.s / self.w } else { 0.0 } }
+    /// How uncertain the average itself is.
+    fn doubt(&self) -> f64 {
+        if self.w <= 0.0 { return 0.0 }
+        let (m, d) = (self.mean(), self.w * self.w - self.w2);
+        if d > 1e-9 * self.w * self.w { (self.q / self.w - m * m).max(0.0) * self.w2 / d } else { 1e3 }
+    }
+}
+/// The server tells us when our turns arrive late; we then run a little ahead, as the original does.
+#[derive(Default)]
+struct Lag { last: f64, slow: f64, fast: f64, smooth: f64 }
+impl Lag {
+    fn report(&mut self, lag: f64, weight: f64, t: f64) {
+        let lag = lag.min(0.1);
+        if weight > 1.0 { self.last = t }
+        self.fast = self.smooth + lag * weight.min(1.0);
+        self.slow = self.slow.min(self.smooth) + lag * (weight * 0.2).min(1.0);
+    }
+    fn step(&mut self, dt: f64, t: f64) {
+        self.fast = self.fast.max(self.slow);
+        self.smooth = (self.smooth + 0.2 * dt.min(0.5)).min(self.fast);
+        if t - self.last > 30.0 { self.slow *= 30.0 / (30.0 + dt) }
+        if t - self.last > 2.0 { self.fast *= 2.0 / (2.0 + dt) }
+    }
+}
+
+fn after(a: u16, b: u16) -> bool { let d = a.wrapping_sub(b); d > 0 && d < 10000 }
+
+impl Client {
+    pub fn connect(server: &str, name: &str, color: [u16; 3]) -> Result<Client, String> {
+        let s = server.trim();
+        let full = if s.contains(':') { s.to_string() } else { format!("{s}:4534") };
+        let addr = full.to_socket_addrs().map_err(|e| format!("cannot find {s}: {e}"))?.find(|a| a.is_ipv4()).ok_or("no IPv4 address")?;
+        let sock = UdpSocket::bind(if addr.ip().is_loopback() { "127.0.0.1:0" } else { "0.0.0.0:0" }).map_err(|e| e.to_string())?;
+        sock.set_nonblocking(true).map_err(|e| e.to_string())?;
+        let mut r = Rng::new();
+        Ok(Client {
+            sock, addr, t0: Instant::now(), phase: Phase::Login, me: 0, next_id: 17, last_rx: 0.0, last_login: -1.0, start: 0.0,
+            salt: std::array::from_fn(|_| r.u() as u16),
+            unacked: vec![], acks: vec![], high: 0, recent: VecDeque::new(), packet: vec![], ping: 0.1, pvar: 0.05,
+            ids: VecDeque::new(), asked: -9.0, state: 0, state_next: 0, clock: None, fetching: None,
+            players: BTreeMap::new(), teams: BTreeMap::new(), zones: vec![], kinds: BTreeMap::new(), sync_ids: BTreeMap::new(), walls: BTreeMap::new(),
+            wall_holes: BTreeMap::new(), dests: VecDeque::new(), my_player: 0, name: name.into(), color,
+            out: vec![], team_name: String::new(), spectator: false, chatting: false, told: String::new(), tail: String::new(), list: None, world: World::new(Settings::default()), stats: Stats::default(),
+            ticks: Avg::default(), steady: Avg::default(), base: 0.0, last_poll: 0.0, frame: 0.0, lag: Lag::default(),
+            my: Mine::default(), version: 0, told_user: None, ask: None, votes: vec![], muted: BTreeSet::new(), ended: false,
+        })
+    }
+    pub fn real(&self) -> f64 { self.t0.elapsed().as_secs_f64() }
+    /// Current game time; negative while the round counts down.
+    pub fn now(&self) -> f64 { self.clock.map_or(-5.0, |(off, sp)| self.real() * sp + off + self.lag.smooth) }
+    /// Our cycle: the newest. After a respawn the wreck of the last one is still in the list.
+    pub fn mine(&self) -> Option<usize> { if self.my_player == 0 { None } else { self.world.cyc.iter().rposition(|c| c.player == self.my_player) } }
+
+    fn raw(&mut self, desc: u16, id: u16, data: &[u16]) {
+        if self.packet.len() + data.len() + 4 > 150 { self.flush() }
+        self.packet.extend([desc, id, data.len() as u16]);
+        self.packet.extend(data);
+    }
+    fn flush(&mut self) {
+        if self.packet.is_empty() { return }
+        self.packet.push(self.me);
+        let b: Vec<u8> = self.packet.iter().flat_map(|w| w.to_be_bytes()).collect();
+        let _ = self.sock.send_to(&b, self.addr);
+        self.packet.clear();
+    }
+    fn send(&mut self, desc: u16, data: Vec<u16>) -> u16 {
+        let id = self.next_id;
+        self.next_id = if id >= 65000 { 17 } else { id + 1 };
+        self.raw(desc, id, &data);
+        let t = self.real();
+        self.unacked.push(Sent { id, desc, data, first: t, last: t });
+        id
+    }
+    fn flush_acks(&mut self) {
+        let a = std::mem::take(&mut self.acks);
+        for c in a.chunks(100) { self.raw(1, 0, c) }
+    }
+    pub fn chat(&mut self, s: &str) {
+        if self.my_player == 0 { return }
+        let mut d = vec![self.my_player]; put_str(&mut d, &s.chars().take(1000).collect::<String>());
+        self.send(200, d);
+    }
+    pub fn quit(&mut self) {
+        for _ in 0..3 { self.raw(7, 0, &[self.me]); self.flush() }
+    }
+
+    fn login(&mut self) {
+        let mut d = vec![self.my.rate, 0];
+        put_int(&mut d, 0); put_int(&mut d, 18);
+        put_str(&mut d, ", md5, bmd5, sha1");
+        d.extend(self.salt);
+        self.raw(11, 0, &d);
+    }
+
+    pub fn poll(&mut self) {
+        if let Phase::Over(_) = self.phase { return }
+        let t = self.real();
+        self.pace(t - self.last_poll); self.last_poll = t;
+        if self.phase == Phase::Login && t - self.last_login > 0.25 { self.last_login = t; self.login() }
+        let mut b = [0u8; 4096];
+        for _ in 0..500 {
+            let (n, from) = match self.sock.recv_from(&mut b) {
+                Ok(x) => x,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(_) => continue, // Windows reports ICMP "port unreachable" here
+            };
+            if from != self.addr { continue }
+            self.last_rx = t;
+            let (msgs, _) = split(&b[..n]);
+            for (desc, id, data) in msgs { self.message(desc, id, &data) }
+        }
+        let quiet = t - self.last_rx.max(self.start);
+        if quiet > if self.phase == Phase::Login { 6.0 } else { 30.0 } {
+            self.phase = Phase::Over(if self.me == 0 { "The server does not answer.".into() } else { "The connection was lost.".into() });
+        }
+        if self.phase == Phase::Play { self.run() }
+        self.flush_acks();
+        let wait = (self.ping * 1.2 + self.pvar * 2.0 + 0.02).clamp(0.03, 1.0);
+        let again: Vec<_> = self.unacked.iter_mut().filter(|s| t - s.last > wait).take(20).map(|s| { s.last = t; (s.desc, s.id, s.data.clone()) }).collect();
+        self.stats.resent += again.len() as u32;
+        for (d, i, x) in again { self.raw(d, i, &x) }
+        self.flush();
+    }
+
+    fn message(&mut self, desc: u16, id: u16, data: &[u16]) {
+        if id != 0 && !(desc == 4 && self.me == 0) {
+            self.acks.push(id);
+            if self.me != 0 {
+                let new = after(id, self.high) || self.high == 0;
+                if !new && (self.recent.contains(&id)) { return }
+                if new { self.high = id }
+                self.recent.push_back(id);
+                if self.recent.len() > 1000 { self.recent.pop_front(); }
+            }
+        }
+        let mut r = Rd::new(data);
+        match desc {
+            1 => {
+                let t = self.real();
+                for a in data {
+                    if let Some(p) = self.unacked.iter().position(|s| s.id == *a) {
+                        let s = self.unacked.remove(p);
+                        if s.first == s.last {
+                            let rtt = t - s.first;
+                            self.pvar += ((rtt - self.ping).abs() - self.pvar) * 0.1;
+                            self.ping += (rtt - self.ping) * 0.1;
+                        }
+                    }
+                }
+            }
+            3 => { let s = r.str(); self.phase = Phase::Over(if s.is_empty() { "The server refused the connection.".into() } else { s }) }
+            5 if self.phase == Phase::Login && !data.is_empty() => {
+                self.me = r.u();
+                r.int(); self.version = r.int();
+                self.phase = Phase::Play;
+                self.high = id; self.recent.clear(); self.recent.push_back(id);
+                if self.list.is_some() { self.send(52, vec![]); return }
+                self.ask_ids();
+                self.send(25, vec![]);
+            }
+            7 if self.me != 0 => self.phase = Phase::Over("The server closed the connection.".into()),
+            8 => { let s = r.str(); self.say(&s) }
+            9 => { let s = r.str(); if !s.is_empty() { self.out.push(Say::Center(s, 2.0)) } }
+            20 => while !r.end() {
+                let (id, n) = (r.u(), r.u());
+                for k in 0..n.min(200) { if self.ids.len() < 500 { self.ids.push_back(id.wrapping_add(k)) } }
+            },
+            22 => for id in data { self.destroy(*id) },
+            24 => { let o = r.u(); self.sync(o, id, &mut r) }
+            26 => { self.clear_objects(); self.ids.clear(); self.ask_ids() }
+            28 => { r.real(); r.u(); let k = r.u(); self.flush_acks(); self.send(27, vec![k]); }
+            40 => if let Some(q) = Request::read(&mut r) { if self.ask.is_none() { self.ask = Some(q) } },
+            50 => { let (p, n) = (r.int(), r.str()); if let Some(l) = &mut self.list { if !r.bad && l.len() < 2000 { l.push((n, p as u16)) } } }
+            60 => {
+                let name = r.str();
+                match self.world.set.slot(&name) {
+                    Some(Slot::F(f)) => { let x = r.real(); if !r.bad { *f = x } }
+                    Some(Slot::I(f)) => { let x = r.int(); if !r.bad { *f = x } }
+                    Some(Slot::B(f)) => { let x = r.u(); if !r.bad { *f = x != 0 } }
+                    Some(Slot::S(f)) => { let x = r.str(); if !r.bad { *f = x } }
+                    None => {}
+                }
+            }
+            201 | 330 | 210 | 220 | 331 | 300 | 310 | 320 | 340 => {
+                let (o, _owner) = (r.u(), r.u());
+                self.create(desc, o, &mut r);
+                self.sync_ids.insert(o, id);
+            }
+            202 => { let o = r.u(); if o != self.my_player { self.players.remove(&o); } }
+            203 => { let o = r.u(); let s = r.str(); self.heard(o, s.trim_end_matches('\n')) }
+            231 | 232 => {
+                let (mut text, mut more) = (String::new(), String::new());
+                if desc == 232 { text = r.str(); more = r.str() }
+                else { let o = r.u(); let n = self.players.get(&o).map_or("?".into(), |p| plain(&p.name)); text += &tell("kick_player_text", &[&n]); more += &tell("kick_player_details_text", &[&n]) }
+                let id = r.u();
+                if !r.bad && self.votes.len() < 50 {
+                    self.say(&tell("vote_new", &[&text]));
+                    let at = self.real();
+                    self.votes.retain(|v| v.id != id); self.votes.push(Vote { id, text, more, gone: false, at });
+                }
+            }
+            233 => {
+                let (id, gone, text, more) = (r.u(), r.u() != 0, r.str(), r.str());
+                if let (false, Some(v)) = (r.bad, self.votes.iter_mut().find(|v| v.id == id)) {
+                    let k = |s: String| if gone { tell("vote_expired", &[&s]) } else { s };
+                    v.gone = gone; v.text = k(text); v.more = k(more);
+                }
+            }
+            240 => { let (l, w) = (r.real(), r.real()); if !r.bad { let t = self.real(); self.lag.report(l, w, t) } }
+            312 => { let (a, b) = (r.str(), r.str()); let t = r.real(); if !r.bad { self.out.push(Say::Page(a, b, t)) } }
+            _ => {}
+        }
+    }
+
+    fn say(&mut self, s: &str) {
+        // what follows the last line break waits for the rest of its line
+        let s = std::mem::take(&mut self.tail) + s;
+        let (lines, rest) = s.rsplit_once('\n').map_or((None, &*s), |(a, b)| (Some(a), b));
+        self.tail = rest.chars().take(1000).collect();
+        for l in lines.into_iter().flat_map(|l| l.split('\n')) { self.out.push(Say::Con(l.chars().take(1000).collect())) }
+        let n = self.out.len();
+        if n > 300 { self.out.drain(..n - 200); }
+    }
+    /// A line of chat, with the original's marks for those who do not ride.
+    fn heard(&mut self, o: u16, s: &str) {
+        if self.muted.contains(&o) { return }
+        let up = |id: u16| self.world.cyc.iter().any(|c| c.player == id && c.alive);
+        let team = |id: u16| self.players.get(&id).map_or(0, |p| p.team);
+        if self.my.quiet && up(self.my_player) && team(o) != team(self.my_player) { return }
+        let mut s = s.to_string();
+        if let Some(p) = self.players.get(&o) {
+            let n = plain(&p.name);
+            if self.my.bright && !n.is_empty() { s = s.replace(&n, &format!("{}{n}0xffff7f", hex(p.rgb.map(|x| (x as f32 / 15.0).min(1.0))))) }
+            if p.team == 0 { s = tell("spectator_console_decoration", &[]) + " " + &s } else if !up(o) { s = tell("dead_console_decoration", &[]) + " " + &s }
+        }
+        self.say(&(s + "\n"));
+    }
+    /// Can this server log players in at all?
+    pub fn can_log_in(&self) -> bool { self.version >= 15 }
+    /// Names our account to the server, and asks to be logged in with it.
+    pub fn identify(&mut self, wanted: bool) {
+        if !self.can_log_in() || self.my_player == 0 { return }
+        let mut d = vec![self.my_player, wanted as u16];
+        put_str(&mut d, &self.my.user);
+        self.send(204, d);
+        self.told_user = Some(self.my.user.clone());
+    }
+    pub fn answer(&mut self, q: &Request, hash: &Hash, user: &str, aborted: bool, automatic: bool) { let d = q.answer(hash, user, aborted, automatic, &self.addr.to_string()); self.send(41, d); }
+    /// The polls still open.
+    pub fn polls(&mut self) -> &[Vote] {
+        let (s, now) = (&self.world.set, self.real());
+        let most = s.vote_time + s.vote_time_each * (self.players.len() + 32) as f64;
+        self.votes.retain(|v| !v.gone && now - v.at < most);
+        &self.votes
+    }
+    pub fn vote(&mut self, id: u16, yes: bool) { self.votes.retain(|v| v.id != id); self.send(230, vec![id, yes as u16]); }
+    pub fn kick(&mut self, id: u16) { self.send(231, vec![id]); }
+    fn ask_ids(&mut self) { self.asked = self.real(); self.send(21, vec![40]); }
+    fn clear_objects(&mut self) {
+        self.players.clear(); self.teams.clear(); self.sync_ids.clear(); self.kinds.clear(); self.my_player = 0; self.told_user = None; self.muted.clear(); self.clock = None;
+        self.state = 0; self.state_next = 0; self.clear_round();
+    }
+    fn clear_round(&mut self) { self.world.cyc.clear(); self.zones.clear(); self.walls.clear(); self.wall_holes.clear(); self.dests.clear() }
+
+    fn create(&mut self, desc: u16, o: u16, r: &mut Rd) {
+        if o == 0 { return }
+        match desc {
+            201 | 330 => { self.players.entry(o).or_default().ai = desc == 330; self.player_sync(o, r) }
+            220 | 331 => { self.teams.entry(o).or_default(); self.team_sync(o, r) }
+            210 => self.timer_sync(r),
+            310 => self.state_next = r.u(),
+            300 => {
+                let (cycle, beg, _dir, d0, t0, prelim) = (r.u(), r.coord(), r.coord(), r.real(), r.real(), r.int() != 0);
+                if r.bad { return }
+                self.walls.insert(o, NetWall { cycle, beg, d0, t0, prelim, end: beg, t1: t0, grid: false, done: false });
+                self.wall_sync(o, r);
+            }
+            320 => {
+                let (player, _auto) = (r.u(), r.u());
+                let col = [r.real() as f32, r.real() as f32, r.real() as f32];
+                let base = self.world.base_speed();
+                let mut c = Cycle::new(v2(0.0, 0.0), v2(1.0, 0.0), -1e6, base);
+                c.id = o; c.player = player; c.color = valid(col.map(|x| if x.is_finite() { x.clamp(0.0, 1.0) } else { 1.0 }), 1.0); c.remote = true; c.turns = 0;
+                let i = self.world.add(c);
+                if player == self.my_player && player != 0 { self.dests.clear() }
+                self.cycle_sync(i, r);
+                if r.bad { self.world.cyc.pop(); }
+            }
+            340 => { r.u(); r.u(); r.real(); self.zones.retain(|z| z.id != o); self.zones.push(Zone { id: o, ..Default::default() }); self.zone_sync(o, r) }
+            _ => {}
+        }
+        // remember what kind of object this is
+        self.kinds.insert(o, desc);
+    }
+    fn sync(&mut self, o: u16, msg: u16, r: &mut Rd) {
+        let Some(kind) = self.kinds.get(&o).copied() else { return };
+        if let Some(&last) = self.sync_ids.get(&o) { if msg != 0 && !after(msg, last) { return } }
+        self.sync_ids.insert(o, msg);
+        match kind {
+            201 | 330 => self.player_sync(o, r),
+            220 | 331 => self.team_sync(o, r),
+            210 => self.timer_sync(r),
+            310 => self.state_next = r.u(),
+            300 => self.wall_sync(o, r),
+            320 => if let Some(i) = self.world.cyc.iter().position(|c| c.id == o) { self.cycle_sync(i, r) },
+            340 => self.zone_sync(o, r),
+            _ => {}
+        }
+    }
+    fn destroy(&mut self, o: u16) {
+        self.players.remove(&o); self.teams.remove(&o); self.zones.retain(|z| z.id != o);
+        self.world.cyc.retain(|c| c.id != o);
+        if self.walls.remove(&o).is_some() { for c in &mut self.world.cyc { c.segs.retain(|s| s.net != o) } }
+        self.wall_holes.remove(&o); self.sync_ids.remove(&o);
+        self.kinds.remove(&o);
+    }
+
+    fn player_sync(&mut self, o: u16, r: &mut Rd) {
+        let c = [r.u(), r.u(), r.u()];
+        r.u();
+        let name = r.str();
+        let ping = r.real();
+        let flags = r.u();
+        let score = r.int();
+        let gone = r.u() != 0;
+        let (_next, team) = (r.u(), r.u());
+        if r.bad { return }
+        let p = self.players.entry(o).or_default();
+        p.rgb = c; p.name = name; p.ping = ping; p.chat = flags & 1 != 0; p.spectating = flags & 2 != 0; p.score = score; p.gone = gone; p.team = team;
+    }
+    fn team_sync(&mut self, o: u16, r: &mut Rd) {
+        let rgb = [r.u(), r.u(), r.u()];
+        let name = r.str();
+        let (_most, _off, score) = (r.int(), r.int(), r.int());
+        if name.is_empty() && r.bad { return }
+        self.teams.insert(o, Team { name, rgb, score });
+    }
+    fn timer_sync(&mut self, r: &mut Rd) {
+        let (t, sp) = (r.real(), r.real());
+        if r.bad { return }
+        // the message has waited for this frame, and for the server's
+        let target = t + self.frame * sp + (self.ping * 0.5).max(self.ping - 0.1) * sp - self.real() * sp;
+        if !self.clock.is_some_and(|(off, s)| s == sp && (target - off).abs() < 0.5) {
+            self.clock = Some((target, sp)); self.base = target; self.ticks = Avg::default(); self.steady = Avg::default();
+        }
+        // late packets count less, and the clock glides instead of jumping (eTimer.cpp)
+        let v = target - self.base;
+        if t < 0.0 { self.ticks.fade(0.2); self.steady.fade(0.2) }
+        self.steady.add(v, 1.0);
+        let jitter = self.pvar * self.pvar;
+        let mut bad = jitter + 0.00001 + 4.0 * self.steady.doubt();
+        let late = self.ticks.mean() - v;
+        if late > 0.0 && self.ticks.w > 0.0 {
+            let k = late * late / (0.000001 + jitter + 0.01 * self.ping * self.ping);
+            bad *= 1.0 + ((3.0 - t).max(0.0) * 3.0 + 9.0) * if k > 1.0 { k.powf(0.25) } else { k };
+        }
+        self.ticks.add(v, 1.0 / bad);
+    }
+    /// Moves our clock towards the server's, a little every frame.
+    fn pace(&mut self, dt: f64) {
+        let t = self.real();
+        self.lag.step(dt, t); self.frame += (dt.min(0.1) - self.frame) * 0.05;
+        let now = self.now();
+        self.ticks.fade(dt * 0.1); self.steady.fade(dt * 0.3);
+        if let Some((off, _)) = &mut self.clock {
+            let aim = self.base + self.ticks.mean();
+            let d = aim - *off;
+            let k = dt * (0.5 + d * d / (self.ticks.doubt() + 0.0001) + (-4.0 * now).max(0.0));
+            *off += d * k / (1.0 + k);
+        }
+    }
+    fn zone_sync(&mut self, o: u16, r: &mut Rd) {
+        r.real(); r.coord(); r.coord();
+        let color = [r.real() as f32, r.real() as f32, r.real() as f32];
+        let t0 = r.real();
+        let mut f = || { r.u(); let a = r.real(); (a, r.real()) };
+        let (x, y, rad, rot) = (f(), f(), f(), f());
+        if r.bad { return }
+        if let Some(z) = self.zones.iter_mut().find(|z| z.id == o) { *z = Zone { id: o, color, t0, x, y, r: rad, rot } }
+    }
+    fn wall_sync(&mut self, o: u16, r: &mut Rd) {
+        let (end, t1, grid) = (r.coord(), r.real(), r.u() != 0);
+        if r.bad { return }
+        let mut holes = vec![];
+        if !r.end() {
+            let n = (r.u() as usize).min(200);
+            let mut p = vec![(false, 0.0, 0.0); n];
+            for i in (0..n).rev() { p[i] = (r.u() != 0, r.real(), r.real()) }
+            if !r.bad { for w in p.windows(2) { if !w[0].0 { holes.push(Hole { d0: w[0].1, d1: w[1].1, time: w[0].2.min(w[1].2) }) } } }
+        }
+        if let Some(w) = self.walls.get_mut(&o) { w.end = end; w.t1 = t1; w.grid = grid; w.done = false }
+        if !holes.is_empty() { self.wall_holes.insert(o, holes); }
+    }
+    /// Moves finished server walls into their cycles, replacing our own guesses.
+    fn commit_walls(&mut self) {
+        let mut fresh = 0;
+        for (&id, w) in self.walls.iter_mut() {
+            if w.done || w.prelim || !w.grid { continue }
+            let Some(c) = self.world.cyc.iter_mut().find(|c| c.id == w.cycle) else { continue };
+            w.done = true; fresh += 1;
+            let d1 = w.d0 + (w.end - w.beg).len();
+            let mut keep = Vec::with_capacity(c.segs.len() + 1);
+            for s in c.segs.drain(..) {
+                if s.net != 0 { if s.net != id { keep.push(s) } continue }
+                if s.d1 <= w.d0 || s.d0 >= d1 { keep.push(s); continue }
+                let at = |d: f64| { let k = (d - s.d0) / (s.d1 - s.d0); (s.a + (s.b - s.a) * k, s.t0 + (s.t1 - s.t0) * k) };
+                if w.d0 - s.d0 > 0.3 { let (p, t) = at(w.d0); keep.push(Seg { b: p, d1: w.d0, t1: t, ..s.clone() }) }
+                if s.d1 - d1 > 0.3 { let (p, t) = at(d1); keep.push(Seg { a: p, d0: d1, t0: t, ..s.clone() }) }
+            }
+            keep.push(Seg { a: w.beg, b: w.end, d0: w.d0, d1, t0: w.t0, t1: w.t1, net: id });
+            c.segs = keep;
+            if let Some(h) = self.wall_holes.get(&id) {
+                c.holes.retain(|x| x.d1 < w.d0 - 0.01 || x.d0 > d1 + 0.01);
+                c.holes.extend(h);
+            }
+        }
+        self.stats.walls += fresh;
+    }
+
+    fn cycle_sync(&mut self, i: usize, r: &mut Rd) {
+        let (time, dir, pos, speed) = (r.real(), r.coord(), r.coord(), r.real());
+        let alive = r.u() != 0;
+        let dist = r.real();
+        let _wall = r.u();
+        let (turns, braking) = (r.u(), r.u() != 0);
+        let tpos = r.coord();
+        let rub = r.u() as f64 / 65535.0 * (self.world.set.rubber + 0.1);
+        let malus = 65535.0 / (r.u().max(1) as f64) - 1.0;
+        let last = r.u();
+        let brake = r.u() as f64 / 65535.0;
+        if r.bad { return }
+        self.stats.syncs += 1;
+        let mine = self.mine() == Some(i);
+        let wind = self.world.winding(dir);
+        let nd = self.world.axes[wind];
+        let was = self.world.cyc[i].clone();
+        let first = was.turns == 0;
+        let now = self.now();
+        {
+            let c = &mut self.world.cyc[i];
+            let run = (pos - tpos).len();
+            if !mine && !first && turns != was.turns && was.alive {
+                // it turned since we last heard: finish the old line at the turning point
+                let gap = (tpos - c.tail).dot(c.dir);
+                if (tpos - c.tail - c.dir * gap).len() < 0.5 && gap > 0.0 {
+                    let d1 = dist - run;
+                    if d1 > c.tail_dist { c.segs.push(Seg { a: c.tail, b: tpos, d0: c.tail_dist, d1, t0: c.tail_time, t1: time, net: 0 }) }
+                }
+            }
+            if mine { c.segs.retain(|s| s.net != 0 || s.d1 <= dist - run + 0.5) }
+            c.pos = pos; c.dir = nd; c.wind = wind; c.vspeed = speed.max(0.01); c.accel = 0.0; c.last_ts = 0.0;
+            c.time = time; c.dist = dist; c.turns = turns.max(1); c.braking = braking; c.brake_res = brake;
+            c.rubber = rub; c.malus = malus; c.rubber_speed = 1.0;
+            c.turn_pos = tpos; c.tail = tpos; c.tail_dist = dist - run; c.tail_time = time - run / speed.max(1.0);
+            // turns we made after this moment have not happened yet; they are ridden again below
+            c.turn_l = was.turn_l.min(c.tail_time); c.turn_r = was.turn_r.min(c.tail_time);
+            if first { c.spawn_time = time; c.turn_l = time - 10.0; c.turn_r = time - 10.0; c.tail = pos; c.tail_dist = dist; c.tail_time = time }
+        }
+        if !alive {
+            if was.alive {
+                let c = &mut self.world.cyc[i];
+                c.alive = true;
+                self.world.die(i);
+                self.world.cyc[i].death_time = time;
+                if mine { self.stats.deaths += 1 }
+            }
+            self.world.cyc[i].alive = false;
+            return;
+        }
+        self.world.cyc[i].alive = true;
+        let until = if first { time } else { was.time.max(time).min(time + 3.0) };
+        if mine {
+            // forget what the server has already seen, ride the rest again
+            while self.dests.front().is_some_and(|d| d.id == last || after(last, d.id)) { self.dests.pop_front(); }
+            for k in 0..self.dests.len() {
+                let (dp, dt, turn, br, dw) = { let d = &self.dests[k]; (d.pos, d.time, d.turn, d.braking, d.wind) };
+                // turn at the same place as before; while rubber holds us at a wall, the time decides
+                for _ in 0..200 {
+                    let c = &self.world.cyc[i];
+                    let left = (dp - c.pos).dot(c.dir);
+                    let slack = 0.1 * c.rubber_speed.clamp(0.0, 1.0);
+                    let near = left < 0.01;
+                    if c.time >= until || c.time >= dt + slack || near && c.time >= dt - slack { break }
+                    let v = (c.speed() * c.rubber_speed).max(0.05);
+                    let to = if near { dt - slack } else { (c.time + left / v).min(dt + slack) };
+                    let to = to.clamp(c.time + 1e-5, c.time + 0.02).min(until);
+                    self.world.coast(i, to);
+                }
+                if turn != 0 && self.world.turned(self.world.cyc[i].wind, turn) == dw { self.world.do_turn(i, turn) }
+                self.world.set_brake(i, br);
+            }
+            self.world.coast(i, until);
+            let c = &mut self.world.cyc[i];
+            c.turn_l = was.turn_l; c.turn_r = was.turn_r;
+            if !first {
+                let fix = (was.pos - c.pos).len();
+                self.stats.worst_fix = self.stats.worst_fix.max(fix); self.stats.sum_fix += fix;
+            }
+        } else { self.world.coast(i, until.max(now.min(time + 1.0))) }
+        let c = &mut self.world.cyc[i];
+        if !first {
+            c.offset = was.offset + was.pos - c.pos;
+            if c.offset.len() > 12.0 { c.offset = v2(0.0, 0.0) }
+        }
+    }
+
+    fn report(&mut self, i: usize, turn: i32) {
+        let c = &self.world.cyc[i];
+        let mut d = vec![];
+        put_coord(&mut d, c.pos); put_coord(&mut d, c.dir); put_real(&mut d, c.dist);
+        d.push(c.braking as u16); d.push(c.id); put_real(&mut d, c.time); d.push(c.turns);
+        let (pos, time, braking, wind) = (c.pos, c.time, c.braking, c.wind);
+        let id = self.send(321, d);
+        self.dests.push_back(Dest { id, pos, time, turn, braking, wind });
+        if self.dests.len() > 60 { self.dests.pop_front(); }
+        if turn != 0 { self.stats.turns += 1 }
+    }
+    pub fn press(&mut self, dir: i32) { if self.now() > -1.0 { if let Some(i) = self.mine() { self.world.press(i, dir) } } }
+    pub fn brake(&mut self, b: bool) {
+        if let Some(i) = self.mine() {
+            if self.world.cyc[i].alive && self.world.cyc[i].braking != b && self.now() > 0.0 { self.world.set_brake(i, b); self.report(i, 0) }
+        }
+    }
+
+    /// Our entry in the server's player list.
+    fn describe(&self) -> Vec<u16> {
+        let mut d = self.color.to_vec();
+        let team = self.players.get(&self.my_player).map_or(0, |p| p.team);
+        // spectators do not take over anybody's ping
+        d.push(if team == 0 { 1000 } else { self.my.charity });
+        put_str(&mut d, &self.name);
+        put_real(&mut d, self.ping); d.push(self.chatting as u16 | (self.spectator as u16) << 1 | (self.my.stealth as u16) << 2); put_int(&mut d, 0);
+        d.extend([0, team, team]);
+        put_int(&mut d, self.my.each); d.push(self.my.name_team as u16); put_str(&mut d, &self.team_name);
+        d
+    }
+    /// Asks to join a team, or to make a new one.
+    pub fn team(&mut self, id: Option<u16>) { if self.my_player != 0 { let me = self.my_player; self.send(23, match id { Some(t) => vec![me, 0, t], None => vec![me, 1] }); } }
+    /// The colour a rider's cycle gets.
+    pub fn paint(&self, p: &Player) -> [f32; 3] {
+        match self.teams.get(&p.team) {
+            Some(t) if !p.ai && self.players.values().any(|q| q.team == p.team && !q.ai) => {
+                let many = self.players.values().filter(|q| q.team == p.team).count() > 1;
+                blend(if many { p.rgb.map(|x| x.min(15)) } else { p.rgb }, t.rgb)
+            }
+            _ => p.rgb.map(|x| x as f32 / 15.0),
+        }.map(|x| x.clamp(0.0, 1.0))
+    }
+    /// The part of a frame that runs while connected.
+    fn run(&mut self) {
+        if self.my_player == 0 {
+            if let Some(id) = self.ids.pop_front() {
+                self.my_player = id;
+                let mut d = vec![id, self.me];
+                d.extend(self.describe());
+                self.send(201, d);
+                self.players.insert(id, Player { name: self.name.clone(), rgb: self.color, ..Default::default() });
+                self.kinds.insert(id, 201);
+            } else if self.real() - self.asked > 3.0 { self.ask_ids() }
+        } else {
+            // tell the server when something about us changed
+            let now = format!("{}\n{}\n{}{}{:?}{:?}", self.name, self.team_name, self.spectator, self.chatting, self.color, (self.my.stealth, self.my.each, self.my.name_team, self.my.charity, self.players.get(&self.my_player).map_or(0, |p| p.team) == 0));
+            if self.told != now { if !self.told.is_empty() { let mut d = vec![self.my_player]; d.extend(self.describe()); self.send(24, d); } self.told = now }
+            // the account's name follows once the server knows us
+            if !self.chatting && self.told_user.as_ref() != Some(&self.my.user) && !self.unacked.iter().any(|s| s.desc == 201) { let first = self.told_user.is_none(); self.identify(first && self.my.auto) }
+        }
+        if self.list.is_some() { return }
+        self.game_states();
+        self.commit_walls();
+        for c in &mut self.world.cyc {
+            c.ping = self.ping;
+            if let Some(p) = self.players.get(&c.player) { c.team = p.team; if c.name != p.name { c.name = p.name.clone() } }
+        }
+        let now = self.now();
+        if self.state != 50 || self.clock.is_none() { return }
+        let mine = self.mine();
+        for i in 0..self.world.cyc.len() {
+            if Some(i) == mine {
+                // turns are reported at the moment they happen, so step from turn to turn
+                while let Some(&d) = self.world.cyc[i].pending.front() {
+                    let at = self.world.next_turn(i, d).max(self.world.cyc[i].time);
+                    if at > now || !self.world.cyc[i].alive { break }
+                    self.world.coast(i, at);
+                    self.world.cyc[i].pending.pop_front();
+                    self.world.do_turn(i, d);
+                    self.world.ev.push(Ev::Turn(i));
+                    self.report(i, d);
+                }
+            }
+            let c = &self.world.cyc[i];
+            // without prediction the others are shown where they were when the server told us
+            let late = if Some(i) == mine || self.my.predict { 0.0 } else { self.players.get(&c.player).map_or(0.0, |p| ((p.ping + self.ping) * 0.5).clamp(self.ping - 0.1, self.ping + 0.1).max(0.0)) };
+            if now - c.time < 30.0 { self.world.coast(i, now - late) }
+        }
+    }
+
+    /// Walks through the server's round states, one confirmation per state.
+    fn game_states(&mut self) {
+        const ORDER: [u16; 9] = [7, 10, 20, 30, 35, 40, 50, 60, 70];
+        for _ in 0..12 {
+            if self.state == self.state_next { return }
+            let next = ORDER.iter().position(|s| *s == self.state).map_or(7, |i| ORDER[(i + 1) % ORDER.len()]);
+            match next {
+                10 => {
+                    if self.fetching.is_none() {
+                        let s = &self.world.set;
+                        let (f, u, r) = (s.map_file.clone(), s.map_uri.clone(), s.repo.clone());
+                        let near = match self.addr.ip() { std::net::IpAddr::V4(a) => a.is_private() || a.is_loopback(), _ => false };
+                        let (tx, rx) = channel();
+                        std::thread::spawn(move || { let _ = tx.send(map::find(&f, &u, &r, near)); });
+                        self.fetching = Some(rx);
+                    }
+                    match self.fetching.as_ref().unwrap().try_recv() {
+                        Ok(Ok(t)) if map::load(&mut self.world, &t) => {}
+                        Ok(e) => {
+                            self.say(&format!("0xff7777Map not loaded: {}", e.err().unwrap_or("it has no walls".into())));
+                            self.world.rim.clear(); self.world.bounds();
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => return,
+                        Err(_) => {}
+                    }
+                    self.fetching = None;
+                }
+                50 => self.stats.rounds += 1,
+                60 => { self.clear_round(); self.ended = true }
+                _ => {}
+            }
+            self.state = next;
+            self.send(311, vec![next]);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn cycle(c: &mut Client, o: u16, player: u16, alive: bool) {
+        let mut d = vec![player, 0];
+        for _ in 0..3 { put_real(&mut d, 1.0) }
+        put_real(&mut d, 1.0); put_real(&mut d, 1.0); put_real(&mut d, 0.0); put_real(&mut d, 50.0); put_real(&mut d, 50.0); put_real(&mut d, 20.0);
+        d.push(alive as u16); put_real(&mut d, 0.0); d.extend([0, 1, 0]); put_real(&mut d, 50.0); put_real(&mut d, 50.0); d.extend([0, 65535, 0, 0]);
+        let mut r = Rd::new(&d);
+        c.create(320, o, &mut r);
+        assert!(!r.bad);
+    }
+    #[test]
+    fn a_respawn_gives_us_the_new_cycle() {
+        let mut c = Client::connect("127.0.0.1:9", "rider", [1, 2, 3]).unwrap();
+        c.my_player = 7;
+        cycle(&mut c, 100, 7, false); cycle(&mut c, 101, 8, true);
+        assert_eq!(c.mine(), Some(0));
+        cycle(&mut c, 102, 7, true);
+        let me = c.mine().unwrap();
+        assert!(me == 2 && c.world.cyc[me].alive);
+        c.destroy(100);
+        assert_eq!(c.world.cyc[c.mine().unwrap()].id, 102);
+    }
+}

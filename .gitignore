@@ -1,0 +1,7 @@
+target/
+dist/
+user.cfg
+settings.cfg
+maps/
+screenshots/
+*.zip

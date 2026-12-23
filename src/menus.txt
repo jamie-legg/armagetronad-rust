@@ -1,0 +1,159 @@
+= main main_menu_text
+> play game_menu_main_help !game
+> play game_menu_ingame_help local
+! vote voting_menu_text voting_menu_help net
+> police player_police_help net
+> players player_mainmenu_help
+! team team_menu_title team_menu_help local
+! team team_menu_title team_menu_help net
+> system system_settings_menu_help
+> special special_setup_menu_help
+> config config_setup_menu_help
+! about main_menu_about_text main_menu_about_help
+! auth player_authenticate_text player_authenticate_help net
+! leave game_menu_exit_text game_menu_exit_help local
+! leave game_menu_disconnect_text game_menu_disconnect_help net
+= play game_menu_text
+> network network_menu_help !game
+! start game_menu_start_text game_menu_start_help !game
+> gameset game_settings_menu_help
+! reset game_menu_reset_text game_menu_reset_help local
+= network network_menu_text
+! internet network_menu_internet_text network_menu_internet_help
+! lan network_menu_lan_text network_menu_lan_help
+> netopts network_opts_help
+> friends friends_menu_help
+> bookmarks bookmarks_menu_help
+> custom network_custjoin_help
+= netopts network_opts_text
+i PING_CHARITY 0 300 20 network_opts_pingchar_text network_opts_pingchar_help
+t AXES_INDICATOR network_opts_axesindicator_text network_opts_axesindicator_help
+t LAG_O_METER network_opts_lagometer_text network_opts_lagometer_help
+t PREDICT_OBJECTS network_opts_predict_text network_opts_predict_help
+i MAX_IN_RATE 3 64 1 network_opts_inrate_text network_opts_inrate_help
+i PORT_MIN 1024 65536 1 network_opts_minport_text network_opts_minport_help
+i PORT_MAX 1024 65536 1 network_opts_maxport_text network_opts_maxport_help
+= custom network_custjoin_text
+x BOOKMARK_0_ADDRESS 64 bookmarks_menu_address bookmarks_menu_address_help
+i BOOKMARK_0_PORT 1024 65535 1 network_custjoin_port_text network_custjoin_port_help
+! connect:0 bookmarks_menu_edit_connect_text bookmarks_menu_edit_connect_help
+= players player_mainmenu_text
+> player player_menu_help
+= player player_menu_text
+C PLAYER_1 16 player_name_text player_name_help
+x TEAMNAME_1 16 player_teamname_text player_teamname_help
+> keys_player player_input_help
+> keys_camera player_camera_input_help
+> camera player_camera_help
+> chat player_chat_chat_help
+c COLOR_R_1 player_red_text player_red_help
+c COLOR_G_1 player_green_text player_green_help
+c COLOR_B_1 player_blue_text player_blue_help
+i FAV_NUM_PER_TEAM_PLAYER_1 1 16 1 player_num_per_team_text player_num_per_team_help
+t NAME_TEAM_AFTER_PLAYER_1 player_name_team_text player_name_team_help
+t SPECTATOR_MODE_1 player_spectator_text player_spectator_help
+t STEALTH_1 player_stealth_text player_stealth_help
+x USER_1 400 player_global_id_text player_global_id_help
+t AUTO_LOGIN_1 player_autologin_text player_autologin_help
+= camera player_camera_text .3
+s START_CAM_1 player_camera_initial_text player_camera_initial_help 5:player_camera_initial_scust 1:player_camera_initial_cust 0:player_camera_initial_int 4:player_camera_initial_smrt 3:player_camera_initial_ext 2:player_camera_initial_free
+i START_FOV_1 30 160 5 player_camera_fov_text player_camera_fov_help
+t ALLOW_CAM_1_0 player_camera_incam_text player_camera_incam_help
+t ALLOW_CAM_1_5 player_camera_server_custom_text player_camera_server_custom_help
+t ALLOW_CAM_1_1 player_camera_custom_text player_camera_custom_help
+t ALLOW_CAM_1_2 player_camera_free_text player_camera_free_help
+t ALLOW_CAM_1_3 player_camera_fixed_text player_camera_fixed_help
+t ALLOW_CAM_1_4 player_camera_smartcam_text player_camera_smartcam_help
+t CAMCENTER_1 player_camera_center_int_text player_camera_center_int_help
+t CAMWOBBLE_1 player_camera_wobble_text player_camera_wobble_help
+t AUTO_INCAM_1 player_camera_autoin_text player_camera_autoin_help
+t SMART_GLANCE_CUSTOM_1 camera_smart_glance_custom_text camera_smart_glance_custom_help
+= chat player_chat_text -.5
+= police player_police_text
+! mute player_police_silence_text player_police_silence_help
+! kick player_police_kick_text player_police_kick_help
+t SILENCE_ENEMIES player_police_silence_enemies_enable player_police_silence_enemies_help
+= friends friends_menu
+= bookmarks bookmarks_menu
+= bookedit bookmarks_menu_edit
+= keys_player input_for_player
+= keys_camera camera_controls
+= keys_global input_items_global
+= special special_setup_menu_text
+t HIDE_CYCLES hide_cycles_menu_text hide_cycles_menu_help
+t HIDE_CYCLES_WALLS hide_cycles_walls_menu_text hide_cycles_walls_menu_help
+t TAB_COMPLETION tab_completion_menu_text tab_completion_menu_help
+t TAB_COMPLETION_WITH_COLORS tab_completion_with_colors_menu_text tab_completion_with_colors_menu_help
+t HIGHLIGHT_NAME highlight_name_menu_text highlight_name_menu_help
+= config config_setup_menu_text
+! save config_save_changed_text config_save_changed_help
+! load config_load_all_text config_load_all_help
+! save config_save_all_text config_save_all_help
+= system system_settings_menu_text
+> display display_settings_menu_help
+> sound sound_menu_help
+> misc misc_menu_help
+= sound sound_menu_text
+s SOUND_QUALITY sound_menu_quality_text sound_menu_quality_help 0:sound_menu_quality_off 1:sound_menu_quality_low 2:sound_menu_quality_medium 3:sound_menu_quality_high
+i SOUND_SOURCES 2 20 2 sound_menu_sources_text sound_menu_sources_help
+= misc misc_menu_text
+t TEXT_OUT misc_textout_text misc_textout_help
+t WRAP_MENU misc_menuwrap_text misc_menuwrap_help
+> keys_global misc_global_key_help
+= display display_settings_menu
+> screen screen_mode_menu_help
+> prefs preferences_menu_help
+> detail detail_settings_menu_help
+> tweaks performance_tweaks_menu_help
+! defaults graphics_load_defaults_text graphics_load_defaults_help
+= screen screen_mode_menu
+w WINDOW_SIZE window_size_text window_size_help
+t FULLSCREEN screen_fullscreen_text screen_fullscreen_help
+t MOUSE_GRAB screen_grab_mouse_text screen_grab_mouse_help
+s ARMAGETRON_VSYNC screen_vsync_text screen_vsync_help 2:screen_vsync_off 1:screen_vsync_default 0:screen_vsync_on
+! apply screen_apply_changes_text screen_apply_changes_help
+= prefs preferences_menu
+t SPARKS pref_sparks_text pref_sparks_help
+t EXPLOSION pref_explosion_text pref_explosion_help
+t SKY_WOBBLE pref_skymove_text pref_skymove_help
+t SHOW_FPS misc_fps_text misc_fps_help
+t LOWER_SKY pref_lowersky_text pref_lowersky_help
+t UPPER_SKY pref_uppersky_text pref_uppersky_help
+t HIGH_RIM pref_highrim_text pref_highrim_help
+> hud hud_menu_help
+= hud hud_menu
+t SHOW_HUD pref_showhud_text pref_showhud_help
+t SHOW_TIME_24 pref_show24hour_text pref_show24hour_help
+t SHOW_TIME pref_showtime_text pref_showtime_help
+t SHOW_RUBBER pref_showrubber_text pref_showrubber_help
+t SHOW_BRAKE pref_showbrake_text pref_showbrake_help
+t SHOW_SPEED pref_showspeed_text pref_showspeed_help
+t SHOW_PING pref_showping_text pref_showping_help
+t SHOW_ALIVE pref_showenemies_text pref_showenemies_help
+t SHOW_SCORE pref_showscore_text pref_showscore_help
+t SHOW_FASTEST pref_showfastest_text pref_showfastest_help
+= detail detail_settings_menu
+s TEXTURE_MODE_3 texture_mode_3_help texture_menuitem_help 9728:texture_nearest 9729:texture_bilinear
+s TEXTURE_MODE_2 texture_mode_2_help texture_menuitem_help -1:texture_off 9728:texture_nearest 9729:texture_bilinear 9984:texture_mipmap_nearest 9985:texture_mipmap_bilinear 9987:texture_mipmap_trilinear
+s TEXTURE_MODE_1 texture_mode_1_help texture_menuitem_help -1:texture_off 9728:texture_nearest 9729:texture_bilinear 9984:texture_mipmap_nearest 9985:texture_mipmap_bilinear 9987:texture_mipmap_trilinear
+s TEXTURE_MODE_0 texture_mode_0_help texture_menuitem_help -1:texture_off 9728:texture_nearest 9729:texture_bilinear 9984:texture_mipmap_nearest 9985:texture_mipmap_bilinear 9987:texture_mipmap_trilinear
+s FLOOR_DETAIL detail_floor_text detail_floor_help 0:detail_floor_no 1:detail_floor_grid 2:detail_floor_tex 3:detail_floor_2tex
+= tweaks performance_tweaks_menu
+t INFINITY_PLANE tweaks_infinity_text tweaks_infinity_help
+= gameset game_settings_menu_text
+i SP_NUM_AIS 0 14 1 game_menu_ais_text game_menu_ais_help
+i SP_MIN_PLAYERS 0 14 1 game_menu_minplayers_text game_menu_minplayers_help
+i SP_AI_IQ 20 100 10 game_menu_iq_text game_menu_iq_help
+t SP_AUTO_AIS game_menu_autoai_text game_menu_autoai_help
+t SP_AUTO_IQ game_menu_autoiq_text game_menu_autoiq_help
+s SP_EXPLOSION_RADIUS game_menu_exrad_text game_menu_exrad_help 0:game_menu_exrad_0 2:game_menu_exrad_2meters 4:game_menu_exrad_4meters 8:game_menu_exrad_8meters 16:game_menu_exrad_16meters 32:game_menu_exrad_32meters 64:game_menu_exrad_64meters 128:game_menu_exrad_128meters
+s SP_WALLS_LENGTH game_menu_wallslength_text game_menu_wallslength_help -1:game_menu_wallslength_infinite 25:game_menu_wallslength_25meter 50:game_menu_wallslength_50meter 100:game_menu_wallslength_100meter 200:game_menu_wallslength_200meter 300:game_menu_wallslength_300meter 400:game_menu_wallslength_400meter 600:game_menu_wallslength_600meter 800:game_menu_wallslength_800meter 1200:game_menu_wallslength_1200meter 1600:game_menu_wallslength_1600meter
+s SP_WALLS_STAY_UP_DELAY game_menu_wallstayup_text game_menu_wallstayup_help -1:game_menu_wallstayup_infinite 0:game_menu_wallstayup_immediate .5:game_menu_wallstayup_halfsecond 1:game_menu_wallstayup_second 2:game_menu_wallstayup_2second 4:game_menu_wallstayup_4second 8:game_menu_wallstayup_8second 16:game_menu_wallstayup_16second 32:game_menu_wallstayup_32second
+r SP_SIZE_FACTOR -10 10 .5 game_menu_size_text game_menu_size_help
+r SP_SPEED_FACTOR -10 10 .5 game_menu_speed_text game_menu_speed_help
+s SP_GAME_TYPE game_menu_mode_text game_menu_mode_help 0:game_menu_mode_free 1:game_menu_mode_lms
+s SP_FINISH_TYPE game_menu_finish_text game_menu_finish_help 3:game_menu_finish_normal 2:game_menu_finish_fast 1:game_menu_finish_stop 0:game_menu_finish_expr
+i SP_TEAMS_MIN 1 16 1 game_menu_min_teams_text game_menu_min_teams_help
+i SP_TEAMS_MAX 1 16 1 game_menu_max_teams_text game_menu_max_teams_help
+i SP_TEAM_MIN_PLAYERS 1 16 1 game_menu_min_players_text game_menu_min_players_help
+i SP_TEAM_MAX_PLAYERS 1 16 1 game_menu_max_players_text game_menu_max_players_help

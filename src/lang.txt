@@ -1,0 +1,592 @@
+bookmarks_menu	Server Bookmarks
+bookmarks_menu_address	Address
+bookmarks_menu_address_help	The address of the server to connect to.
+bookmarks_menu_connect	Connect to \1
+bookmarks_menu_edit	Edit Bookmarks
+bookmarks_menu_edit_connect_help	Enter the game grid!
+bookmarks_menu_edit_connect_text	Connect To Server
+bookmarks_menu_edit_help	Edit and add favorite servers.
+bookmarks_menu_edit_slot	Edit \1
+bookmarks_menu_help	Add, edit, and connect to your server bookmarks.
+bookmarks_menu_name	Name
+bookmarks_menu_name_help	The name of the server. This is used only for display, not functional purposes.
+camera_controls	\1's Camera Controls
+camera_smart_glance_custom_help	Use custom camera settings when glancing with the smart camera
+camera_smart_glance_custom_text	Custom Glance
+camera_watching_player	Watching \1\n
+chat_title_text	Say:
+config_load_all_help	Loads all the config from the beginning of game start.
+config_load_all_text	Load All
+config_save_all_help	Saves all the config to config_all.cfg in var directory.
+config_save_all_text	Save All
+config_save_changed_help	Save the changed config to config_changed.cfg in var directory.
+config_save_changed_text	Save Changed Config
+config_setup_menu_help	Configuration settings to load or save per options.
+config_setup_menu_text	Config Setup
+dead_console_decoration	*DEAD*
+detail_floor_2tex_help	Just as in "Textured Plane", the floor is an infinite textured plane. But here, the two groups of lines are drawn in two separate rendering steps, resulting in a much sharper image.
+detail_floor_2tex_text	Dual Texture Plane
+detail_floor_grid_help	Only a grid of lines is drawn. This option is your choice if you use software rendering.
+detail_floor_grid_text	Just Grid
+detail_floor_help	Armagetron Advanced has several ways to draw the floor and the grid; the better looking ones will cost you some FPS (Frames Per Second).
+detail_floor_no_help	Draw nothing at all. Fastest possibility.
+detail_floor_no_text	No Floor
+detail_floor_tex_help	An infinite plane is drawn, with the texture of the grid painted on it. Recommended for all 3D-card owners. Problem: looking at the horizon, the grid will lose its sharpness too fast.
+detail_floor_tex_text	Textured Plane
+detail_floor_text	Floor Detail:
+detail_settings_menu	Detail Settings
+detail_settings_menu_help	Allows you to adjust the graphical detail to your system's performance.
+display_settings_menu	Display Settings
+display_settings_menu_help	Toggles features of your graphic system.
+explosion_help	Enable explosions?
+feature_default_help	Your system decides what to do with it.
+feature_default_text	System Default
+feature_disabled_help	Feature is currently disabled.
+feature_disabled_text	Off
+feature_enabled_help	Feature is currently activated.
+feature_enabled_text	On
+friend_help	If a server has this name on its players list, it will show when filtering is on.
+friend_word	Mate
+friends_casing	Mates Casing
+friends_casing_help	Turn on/off mates casing.
+friends_enable	Mates Enabled
+friends_enable_help	Turn on/off mates filtering.
+friends_menu	Mates
+friends_menu_help	Edit your mates.
+fullscreen_help	Fullscreen or windowed mode?
+game_menu_ais_help	Lets you select the number of computer controlled players("Artificial Intelligence") in the game.
+game_menu_ais_text	AI Players:
+game_menu_autoai_help	Automatically determine the number of AI opponents you are going to face next based on our current success.
+game_menu_autoai_text	Auto AI:
+game_menu_autoiq_help	Automatically determine the IQ of the AI opponents you are going to face next based on our current success.
+game_menu_autoiq_text	Auto IQ:
+game_menu_disconnect_help	Disconnects from the server and returns to the main menu.
+game_menu_disconnect_text	Disconnect
+game_menu_exit_help	End the current game and return to the game menu.
+game_menu_exit_text	Leave Grid
+game_menu_exrad_0_help	no destruction
+game_menu_exrad_0_text	none
+game_menu_exrad_128meters_help	Blast radius is 128 meters
+game_menu_exrad_128meters_text	128m
+game_menu_exrad_16meters_help	Blast radius is 16 meters
+game_menu_exrad_16meters_text	16m
+game_menu_exrad_2meters_help	Blast radius is 2 meters
+game_menu_exrad_2meters_text	2m
+game_menu_exrad_32meters_help	Blast radius is 32 meters
+game_menu_exrad_32meters_text	32m
+game_menu_exrad_4meters_help	Blast radius is 4 meters
+game_menu_exrad_4meters_text	4m
+game_menu_exrad_64meters_help	Blast radius is 64 meters
+game_menu_exrad_64meters_text	64m
+game_menu_exrad_8meters_help	Blast radius is 8 meters
+game_menu_exrad_8meters_text	8m
+game_menu_exrad_help	Destructive radius of the cycle explosions; walls will get destroyed inside this radius
+game_menu_exrad_text	Blast Radius:
+game_menu_finish_expr_help	Fastest possible game restart.
+game_menu_finish_expr_text	Express Reset
+game_menu_finish_fast_help	Let the game continue regularly until there is a winner, but in fast forward mode.
+game_menu_finish_fast_text	Fast Finish
+game_menu_finish_help	What happens if all human players are dead?
+game_menu_finish_normal_help	Let the game continue regularly until there is a winner. Boooring.
+game_menu_finish_normal_text	Normal Finish
+game_menu_finish_stop_help	Abort the game after some seconds.
+game_menu_finish_stop_text	Reset
+game_menu_finish_text	Finish Mode:
+game_menu_ingame_help	Game configuration
+game_menu_ingame_text	Change Game
+game_menu_iq_help	Lets you select the average intelligence of the computer controlled players("Artificial Intelligence") in the game.
+game_menu_iq_text	AI IQ:
+game_menu_main_help	Game configuration and launch.
+game_menu_max_players_help	Maximum number of players on a team
+game_menu_max_players_text	Max. players per team:
+game_menu_max_teams_help	Maximum number of teams
+game_menu_max_teams_text	Max. teams:
+game_menu_min_players_help	Minimum number of players on a team ( missing positions will be filled by AIs)
+game_menu_min_players_text	Min. players per team:
+game_menu_min_teams_help	Minimum number of teams
+game_menu_min_teams_text	Min. teams:
+game_menu_minplayers_help	Selects the minimum number of players that will be on the game grid. If not enough humans are present, the empty positions will be filled by AIs.
+game_menu_minplayers_text	Min Players:
+game_menu_mode_free_help	No rules, no winner. The game stops when all human players are dead.
+game_menu_mode_free_text	Freestyle
+game_menu_mode_help	Select the rules you want to play by:
+game_menu_mode_lms_help	The last human alive wins. If all human players die, the computer wins.
+game_menu_mode_lms_text	Last Man Standing
+game_menu_mode_text	Game Mode:
+game_menu_reset_help	After the end of the current round, a new match is started and all scores are set back to 0.
+game_menu_reset_text	Start New Match
+game_menu_size_help	Size modifier. Negative values make the arena smaller, positive make it larger. An increase of two in this value will double the size. Reasonable values lie between -6 and +2.
+game_menu_size_text	Arena Size:
+game_menu_speed_help	Speed modifier. Negative values slow the game down, positive values speed it up. An increase of two in this value will double the speed. Reasonable values lie between -2 and +4.
+game_menu_speed_text	Speed:
+game_menu_start_help	Enter the game grid! Only players configured on this computer will play.
+game_menu_start_text	Local Game
+game_menu_text	Play Game
+game_menu_wallslength_100meter_help	Walls are 100 meters long
+game_menu_wallslength_100meter_text	100m
+game_menu_wallslength_1200meter_help	Walls are 1200 meters long
+game_menu_wallslength_1200meter_text	1200m
+game_menu_wallslength_1600meter_help	Walls are 1600 meters long
+game_menu_wallslength_1600meter_text	1600m
+game_menu_wallslength_200meter_help	Walls are 200 meters long
+game_menu_wallslength_200meter_text	200m
+game_menu_wallslength_25meter_help	Walls are 25 meters long
+game_menu_wallslength_25meter_text	25m
+game_menu_wallslength_300meter_help	Walls are 300 meters long
+game_menu_wallslength_300meter_text	300m
+game_menu_wallslength_400meter_help	Walls are 400 meters long
+game_menu_wallslength_400meter_text	400m
+game_menu_wallslength_50meter_help	Walls are 50  meters long
+game_menu_wallslength_50meter_text	50m
+game_menu_wallslength_600meter_help	Walls are 600 meters long
+game_menu_wallslength_600meter_text	600m
+game_menu_wallslength_800meter_help	Walls are 800 meters long
+game_menu_wallslength_800meter_text	800m
+game_menu_wallslength_help	Length of the cycle walls in meters
+game_menu_wallslength_infinite_help	Walls have infinite length
+game_menu_wallslength_infinite_text	infinite
+game_menu_wallslength_text	Wall Length:
+game_menu_wallstayup_16second_help	Walls disappear after 16 seconds
+game_menu_wallstayup_16second_text	16s
+game_menu_wallstayup_2second_help	Walls disappear after two seconds
+game_menu_wallstayup_2second_text	2s
+game_menu_wallstayup_32second_help	Walls disappear after 32 seconds
+game_menu_wallstayup_32second_text	32s
+game_menu_wallstayup_4second_help	Walls disappear after 4 seconds
+game_menu_wallstayup_4second_text	4s
+game_menu_wallstayup_8second_help	Walls disappear after 8 seconds
+game_menu_wallstayup_8second_text	8s
+game_menu_wallstayup_halfsecond_help	Walls disappear after half a second
+game_menu_wallstayup_halfsecond_text	1/2s
+game_menu_wallstayup_help	Time the walls stay up after a player got killed
+game_menu_wallstayup_immediate_help	Walls disappear immediately
+game_menu_wallstayup_immediate_text	immediate
+game_menu_wallstayup_infinite_help	Walls stay up forever
+game_menu_wallstayup_infinite_text	infinite
+game_menu_wallstayup_second_help	Walls disappear after one second
+game_menu_wallstayup_second_text	1s
+game_menu_wallstayup_text	Wall Delay:
+game_settings_menu_help	Choose game mode and number of opponents
+game_settings_menu_text	Game Setup
+gamestate_champ_center	Match Winner: \1
+gamestate_champ_console	Overall Winner: \1
+gamestate_champ_default	after \1 rounds.\n
+gamestate_champ_scorehit	with \1 points.\n
+gamestate_newround_console	Go (round \1 of \2)!\n
+gamestate_newround_goldengoal	Go (extra round; whoever gains the lead wins)!\n
+gamestate_reset_center	New Match
+gamestate_reset_console	Resetting scores and starting new match after this round.\n
+gamestate_resetnow_center	New Match
+gamestate_resetnow_console	Resetting scores...\n
+gamestate_winner_winner	Winner:
+graphics_load_defaults_help	This will reset all this options to the ones that suit your system best. (In the opinion of this stupid program...)
+graphics_load_defaults_text	Load Defaults
+help_help	/help
+hide_cycles_menu_help	Hides all cycles playing on the grid while you are alive.
+hide_cycles_menu_text	Hide Cycles
+hide_cycles_walls_menu_help	Hides the tails of cycles while you are alive.
+hide_cycles_walls_menu_text	Hide Cycle Walls
+highlight_name_menu_help	If enabled, if your name is in chats, it will get highlited. Disabled will leave the chat string alone.
+highlight_name_menu_text	Highlight Name
+hud_menu	HUD Options
+hud_menu_help	Modify HUD (heads up display) options.
+ignore_player_help	If activated, all chat messages from this player will be omitted.
+ignore_player_text	Silence \1
+ingame_menu_exit_help	Return to the game grid!
+ingame_menu_exit_text	Return to Game
+ingame_menu_text	In-Game Menu
+input_bank_down_help	Turns the camera down or moves it up if the camera direction is fixed.
+input_bank_down_text	Look down
+input_bank_up_help	Turns the camera up or moves it down if the camera direction is fixed.
+input_bank_up_text	Look up
+input_chat_help	Lets you talk to other players over the network.
+input_chat_text	Chat
+input_console_input_help	Lets you enter a message for the console system.
+input_console_input_text	Console input
+input_cycle_brake_help	decreases your speed in critical situations
+input_cycle_brake_text	Brake
+input_cycle_brake_toggle_help	turns your brake on and off permanently without you needing to hold down a key
+input_cycle_brake_toggle_text	Toggle Brake
+input_cycle_turn_left_help	Makes a 90 degrees turn to the left
+input_cycle_turn_left_text	Turn left
+input_cycle_turn_right_help	Makes a 90 degrees turn to the right
+input_cycle_turn_right_text	Turn right
+input_for_player	Input for Player \1: \2
+input_glance_back_help	Turns the camera temporarily backwards.
+input_glance_back_text	Glance back
+input_glance_forward_help	Turns the camera temporarily to the front.
+input_glance_forward_text	Glance forward
+input_glance_left_help	Turns the camera temporarily to the left.
+input_glance_left_text	Glance left
+input_glance_right_help	Turns the camera temporarily to the right.
+input_glance_right_text	Glance right
+input_ingame_menu_help	Triggers the in-game menu. ESC is hardcoded to this function so you don't get trapped in the game :)
+input_ingame_menu_text	In-game menu
+input_instant_chat_help	Issues a special instant chat macro
+input_instant_chat_text	Instant Chat \1
+input_item_help	To change, press ENTER or SPACE, then press the key/mouse-button you want to assign to this control. Moving the mouse also works.
+input_items_global	Global Controls
+input_items_unbound	Unbound
+input_look_left_help	Turns the camera to the left or moves it right if the camera direction is fixed.
+input_look_left_text	Look left
+input_look_right_help	Turns the camera to the right or moves it left if the camera direction is fixed.
+input_look_right_text	Look right
+input_mess_down_help	Scrolls the messages down a page.
+input_mess_down_text	Scroll down
+input_mess_end_help	Scrolls to the end of the messages to show the most recent ones.
+input_mess_end_text	Scroll to end
+input_mess_up_help	Scrolls the messages up a page.
+input_mess_up_text	Scroll up
+input_move_back_help	Moves the camera backward if the camera position is not fixed.
+input_move_back_text	Move back
+input_move_down_help	Moves the camera down or turns it down if the camera position is fixed.
+input_move_down_text	Move down
+input_move_forward_help	Moves the camera forward if the camera position is not fixed.
+input_move_forward_text	Move forward
+input_move_left_help	Moves the camera to the left or turns it left if the camera position is fixed.
+input_move_left_text	Move left
+input_move_right_help	Moves the camera to the right or turns it right if the camera position is fixed.
+input_move_right_text	Move right
+input_move_up_help	Moves the camera up or turns it up if the camera position is fixed.
+input_move_up_text	Move up
+input_pause_game_help	Stops the game timer or resumes it.
+input_pause_game_text	Pause game
+input_press_any_key	Press any key!
+input_reload_textures_help	Reloads all textures. Useful for content creators.
+input_reload_textures_text	Reload textures
+input_score_help	Shows you the score table.
+input_score_text	Score
+input_screenshot_help	Makes a screenshot and saves it as screenshot_X.bmp in the var directory
+input_screenshot_text	Screenshot
+input_switch_view_help	Switches the camera perspective. Available views: Smart external camera (default) and dumb external camera (both fixed to look at your cycle), free floating and internal camera (position fixed at your cycle ).
+input_switch_view_text	Switch view
+input_toggle_fullscreen_help	Toggles windowed and fullscreen mode
+input_toggle_fullscreen_text	Toggle fullscreen
+input_toggle_mousegrab_help	Frees the mouse pointer or constrains it to the program window
+input_toggle_mousegrab_text	Toggle mousegrab
+input_toggle_spectator_help	Toggles spectator mode, conveniently taking you out of the game so you can take a call (of nature, possibly) and back into the game when you're done.
+input_toggle_spectator_text	Toggle Spectator
+input_zoom_in_help	Reduces the field of vision and reveals more details on faraway objects.
+input_zoom_in_text	Zoom in
+input_zoom_out_help	Shows more of the scene, but with less details.
+input_zoom_out_text	Zoom out
+kick_help	Kicks the specified player from the server.
+kick_player_details_text	If accepted, \1 will be removed from the server.
+kick_player_help	Pressing enter or space on this menu item will issue a kick vote on that player.
+kick_player_text	Kick \1
+login_cancel	Cancel Login
+login_cancel_help	This will abort the login procedure.
+login_help	Using this command you can prompt/login the selected player under the <name> with the given <username>.\nUsage: LOGIN <name> <username>.
+login_password_help	Enter your login password here. Pressing Enter here will log you in.
+login_password_title	Password
+login_storepw_disk_help	Lazy: store the password on the hard disk so you won't have to retype it ever again. Although the password is stored in encrypted form, this is pretty unsafe.
+login_storepw_disk_text	On disk
+login_storepw_dont_help	Paranoid: Throw the password away immediately after use.
+login_storepw_dont_text	Not at all
+login_storepw_help	Determines the password security policy.
+login_storepw_mem_help	Password will be remembered for this session of \g.
+login_storepw_mem_text	In memory
+login_storepw_text	Store Passwords:
+login_username	Username
+login_username_help	Enter your login username here.
+main_menu_about_help	Displays information about the version of \g, the location of its config files, sites to visit and the project admins.
+main_menu_about_text	About
+main_menu_exit_help	Goodbye!
+main_menu_exit_text	Exit Game
+main_menu_text	\g v\1
+map_file_help	File that contains the map used for playing
+map_uri_help	DEPRECIATED - use RESOURCE_REPOSITORY_SERVER and MAP_FILE instead
+menuitem_exit_help	Exits this menu and returns to the previous level
+menuitem_exit_text	Exit Menu
+menuitem_toggle_off	Off
+menuitem_toggle_on	On
+misc_fps_help	Toggles the display of the current FPS (frames per second) rate in the upper right corner (Needs Show HUD = On to work).
+misc_fps_text	Show FPS:
+misc_global_key_help	Some keyboard settings independent of the current player.
+misc_global_key_text	Global Keyboard Configuration
+misc_menu_help	Diverse items that had no place elsewhere, i.e. global keys.
+misc_menu_text	Misc Stuff
+misc_menuwrap_help	What happens if you are at the top of the menu and press up?
+misc_menuwrap_text	Menu Wrap:
+misc_textout_help	Toggles the display of text messages (chat, status info...) on the screen. Forced on for network games.
+misc_textout_text	Text Output:
+network_custjoin_help	Lets you enter a server to connect to manually.
+network_custjoin_port_help	The network port the server listens on; must match the corresponding option set on the server you wish to join.
+network_custjoin_port_text	Server Port:
+network_custjoin_text	Custom Connect
+network_login_failed	Login failed.\n
+network_login_process	Login information sent. Waiting for reply...\n
+network_login_sync	Syncing with server...\n
+network_master_browserhelp	Press "Enter" to connect to this server, "p" to refresh a single server, "r" to refresh the whole list, "+/-" to set the score bias for this server, "cursor left/right" to change the sorting key, or "b" to add the server to your bookmarks. "m" toggles mates filtering.
+network_master_connecting	Connecting to \1...\n
+network_master_downgrage	Server is outdated
+network_master_filter	Search:
+network_master_full	Full
+network_master_host_inet_help	This will start a network game on your computer and announce it on the internet.
+network_master_host_lan_help	This will start a network game that is only visible from your LAN.
+network_master_noserver	Sorry, no server found :-(
+network_master_ping	Ping
+network_master_players	Players:
+network_master_players_empty	Empty
+network_master_polling	Polling...
+network_master_score	Score
+network_master_serverinfo	Version: \1\nURI    : \2\nOptions: \3\n
+network_master_servername	Server Name
+network_master_start	Host Game
+network_master_unknown	Unknown Server
+network_master_unreachable	Unreachable
+network_master_upgrage	Upgrade needed
+network_master_users	Users
+network_menu_help	This joins or creates a network multiplayer game.
+network_menu_internet_help	Connect to an internet server or start one.
+network_menu_internet_text	Online Multiplayer
+network_menu_lan_help	Connect to a server on your local network or start a server.
+network_menu_lan_text	LAN Multiplayer
+network_menu_text	Multiplayer
+network_opts_axesindicator_help	The axes indicator is meant to show the directions the cycle can turn to as lines going out from the cycle. Good on servers with changing configs so you know what to expect before you turn.
+network_opts_axesindicator_text	Axes Indicator:
+network_opts_help	Configures your network preferences.
+network_opts_inrate_help	The maximum number of kilobytes your network can receive per second. 3 for 28.8k modems, 7 for 56k modems, 8 for ISDN, more for cable modems, (A)DSL and LAN.
+network_opts_inrate_text	Input Rate:
+network_opts_lagometer_help	In a network game, the place where the other players may already be now (but you have not yet noticed because of the network delay) is indicated as a geometrical shape. Useful for internet play.
+network_opts_lagometer_text	Lag-O-Meter:
+network_opts_maxport_help	The highest network port that is scanned when looking for a LAN server.
+network_opts_maxport_text	Maximum Port:
+network_opts_minport_help	The lowest network port that is scanned when looking for a LAN server.
+network_opts_minport_text	Minimum Port:
+network_opts_pingchar_help	The maximum ping (in ms) you are willing to take over from the other players. \g will reduce their ping and increase yours, until you have equal ping or the maximum transfer set by this menu-item is hit.
+network_opts_pingchar_text	Ping Charity:
+network_opts_predict_help	In a network game, this extrapolates the cycles' movement. Leaving it disabled makes the graphics smoother, enabling it gives you a better image of the actual situation. I leave it disabled; the Lag-O-Meter is a good substitute for prediction. This is always disabled in server mode.
+network_opts_predict_text	Prediction:
+network_opts_text	Network Setup
+password_help	Password setting
+performance_tweaks_menu	Performance Tweaks
+performance_tweaks_menu_help	Settings that may improve game performance, but do not work on all systems.
+player_authenticate_action	Authentication requests have been sent to the server. You should be prompted for a password shortly.\n
+player_authenticate_help	If you have a global ID, activating this menu-item will make you log in with it. You'll be prompted for a password, naturally.
+player_authenticate_text	Authentication
+player_autologin_help	When enabled, you will automatically initiate the (usually completely optional) login procedure using the Global ID above as soon as you enter a server.
+player_autologin_text	Auto Login:
+player_blue_help	Lets you choose the blue component of your color.
+player_blue_text	Blue:
+player_camera_autoin_help	On: the smartcam switches to internal camera if you are in a tunnel. \nOff: the smartcam moves to a top view if you are in a tunnel.
+player_camera_autoin_text	Auto Incam:
+player_camera_center_int_help	On: every time you make a turn, the internal camera will face in the direction you turned to. Good for keyboard play.\nOff: you alone control the direction you look in; it is independent of the direction you are driving. Your choice if you use Quake-style mouselook.
+player_camera_center_int_text	Center Int. Camera:
+player_camera_custom_help	When pressing the camera switch button, this enables switching into the custom perspective. (Configurable in settings.cfg)
+player_camera_custom_text	Allow Custom:
+player_camera_fixed_help	When pressing the camera switch button, this enables switching into the fixed external perspective.
+player_camera_fixed_text	Allow Fixed Cam:
+player_camera_fov_help	Choose your favorite FOV (Field of vision).
+player_camera_fov_text	Initial FOV:
+player_camera_free_help	When pressing the camera switch button, this enables switching into the free camera mode.
+player_camera_free_text	Allow Free Cam:
+player_camera_help	Set up your camera preferences.
+player_camera_incam_help	When pressing the camera switch button, this enables switching into the internal camera perspective.
+player_camera_incam_text	Allow Incam:
+player_camera_initial_cust_help	A configurable camera fixed relative to the cycle.
+player_camera_initial_cust_text	Custom
+player_camera_initial_ext_help	A fixed external perspective.
+player_camera_initial_ext_text	External
+player_camera_initial_free_help	A free floating camera.
+player_camera_initial_free_text	Free
+player_camera_initial_help	Choose your favorite camera perspective here.
+player_camera_initial_int_help	The view from inside your vehicle.
+player_camera_initial_int_text	Internal
+player_camera_initial_scust_help	A configurable camera fixed relative to the cycle, position determined by server administrator.
+player_camera_initial_scust_text	Server Custom
+player_camera_initial_smrt_help	The smart chasecam that tries to give you a good perspective on the action.
+player_camera_initial_smrt_text	Smart
+player_camera_initial_text	Initial Camera:
+player_camera_input_help	Setup keyboard and mouse controls for this player's camera.
+player_camera_input_text	Camera Input Configuration
+player_camera_server_custom_help	When pressing the camera switch button, this enables switching into the server defined custom custom perspective. (Configurable in settings.cfg on the server)
+player_camera_server_custom_text	Allow Server Custom:
+player_camera_smartcam_help	When pressing the camera switch button, this enables switching into the smart camera mode (an external camera that tries to guess what perspective on your cycle is useful).
+player_camera_smartcam_text	Allow Smartcam:
+player_camera_text	Camera Setup
+player_camera_wobble_help	On: the internal camera moves and rocks with the cycle; you can get seasick from it... \nOff: the internal camera stays fixed at the position you steered your cycle to.
+player_camera_wobble_text	Int. Camera Movement:
+player_chat_chat	Instant Chat \1:
+player_chat_chat_help	Sets the instant chat macros that can be said with one keystroke.
+player_chat_text	Instant Chat Setup
+player_entered_game	\1 0x7fff7fentered the game.\n
+player_global_id_help	If you have one, enter your global player ID here. If you have an account on the forums at forums3.armagetronad.net, your ID will be your account name, followed by "@forums". Accounts on other community sites may give you a different ID.
+player_global_id_text	Global ID:
+player_green_help	Lets you choose the green component of your color.
+player_green_text	Green:
+player_input_help	Setup keyboard and mouse controls for this player.
+player_input_text	Input Configuration
+player_left_game	\1 was discarded with \2 points.\n
+player_lose_frag	\1 lost \2 points since it caused a general protection fault.\n
+player_lose_rim	\1 lost \2 points for trying to escape from the game grid.\n
+player_lose_suicide	\1 committed suicide and lost \2 points.\n
+player_mainmenu_help	Select player names and control methods.
+player_mainmenu_text	Player Setup
+player_menu_help	Cycle and camera controls for player \1
+player_menu_text	Player \1 Settings
+player_name_help	The ... in "Winner: ... ". Use cursor <left>/<right>, delete, backspace and all the other keys.
+player_name_team_help	You can set your preferred method for naming your team here: On indicates you want the team to be named after its most senior player, Off means you want a simple color label.
+player_name_team_text	Name Team after Player:
+player_name_text	Name:
+player_num_per_team_help	Set your favorite number of players per team here. When you join a game and the smallest team has less players than specified here, you'll join that team. Otherwise, you will create a new team. Only the default behavior is governed by this setting; you can switch teams later.
+player_num_per_team_text	Players per Team:
+player_police_help	Allows you to silence other players or issue a kick vote
+player_police_kick_help	Allows to issue a kick vote for a player
+player_police_kick_text	Kick Menu
+player_police_silence_enemies_enable	Silence Enemies
+player_police_silence_enemies_help	If enabled, you can only view team messages while alive
+player_police_silence_help	Allows you to silence spamming players locally
+player_police_silence_text	Silence Menu
+player_police_text	Player Police
+player_red_help	Lets you choose the red component of your color.
+player_red_text	Red:
+player_scoretable_alive	Alive:
+player_scoretable_alive_no	No
+player_scoretable_alive_yes	Yes
+player_scoretable_inactive	Disconnected
+player_scoretable_name	Player:
+player_scoretable_nobody	Nobody there.\n
+player_scoretable_ping	Ping:
+player_scoretable_score	Score:
+player_scoretable_team	Member of Team:
+player_spectator_help	In spectator mode, you do not control a cycle; you just watch the game as if you were already dead. The other players will see you on the score table and you can chat with them, but you won't be spawned at the beginning of a round.
+player_spectator_text	Spectator Mode:
+player_stealth_help	Usually your global ID is shown to everyone when you log in or when someone uses the /players chat command. Enabling this tells the server that you prefer to remain anonymous. The server may still show your ID to moderators and administrators on the server or even decide to ignore your request.
+player_stealth_text	Hide Global ID:
+player_teamkill	\1 core dumped teammate \2! Boo! No points for that!\n
+player_teamname_help	Use cursor <left>/<right>, delete, backspace and all the other keys.
+player_teamname_text	Teamname:
+player_toggle_spectator_off	\1 leaves spectator mode and enters the game again.\n
+player_toggle_spectator_on	\1 switches to spectator mode and will stop playing the next round.\n
+player_win_frag	\1 core dumped \3 for \2 points.\n
+player_win_survivor	\1 was awarded \2 points for being last active team.\n
+players_help	Prints list of currently active players
+points_help	UNDOCUMENTED
+pref_explosion_help	Toggles the explosion animation when a cycle crashes.
+pref_explosion_text	Explosion:
+pref_highrim_help	If enabled, the rim walls will have infinite height. If not, they will be about as high as player walls.
+pref_highrim_text	High Rim:
+pref_lowersky_help	Toggles the display of the lower sky plane, a plasma cloud. Turning both sky planes on hurts performance.
+pref_lowersky_text	Lower Sky:
+pref_show24hour_help	Shows the clock as a 24 hour clock, if enabled.  Set this to 'off' to show the clock as a 12 hour clock.
+pref_show24hour_text	Show 24 Hour Clock:
+pref_showbrake_help	Shows your brake depletion state in a meter in the HUD (Needs Show HUD = On to work).
+pref_showbrake_text	Show Brake Meter
+pref_showenemies_help	Shows how many players are still alive (Needs Show HUD = On to work).
+pref_showenemies_text	Show Enemies
+pref_showfastest_help	Shows the fastest player so far on the grid in a game (Needs Show HUD = On to work).
+pref_showfastest_text	Show Fastest
+pref_showhud_help	If enabled, a heads up display will be shown while playing in single user mode.
+pref_showhud_text	Show HUD
+pref_showping_help	Shows your ping in the HUD (Needs Show HUD = On to work).
+pref_showping_text	Show Ping
+pref_showrubber_help	Shows the status of your rubber in a meter in the HUD (Needs Show HUD = On to work).
+pref_showrubber_text	Show Rubber Meter
+pref_showscore_help	Shows your score and the top score in the HUD (Needs Show HUD = On to work).
+pref_showscore_text	Show Score
+pref_showspeed_help	Shows your speed in a meter in the HUD (Needs Show HUD = On to work).
+pref_showspeed_text	Show Speed Meter
+pref_showtime_help	Show the current time of day on the HUD.
+pref_showtime_text	Show Time:
+pref_skymove_help	Toggles the animation of the lower sky plane.
+pref_skymove_text	Sky Movement:
+pref_sparks_help	Glowing sparks fly from your vehicle whenever you nearly crash.
+pref_sparks_text	Sparks:
+pref_uppersky_help	Toggles the display of the upper sky, a solid plane similar to the floor. Turning both sky planes on hurts performance.
+pref_uppersky_text	Upper Sky:
+preferences_menu	Preferences
+preferences_menu_help	Options that depend more on your personal preferences than on performance issues.
+quit_help	Shuts the dedicated server down and quits.
+screen_apply_changes_help	Tries to enable the settings in this menu without exiting \g. Use at your own risk.
+screen_apply_changes_text	Apply Changes
+screen_fullscreen_help	This toggles fullscreen and window mode. As with resolution changes. You have to exit and re-enter \g or select "Apply Changes" for this to have an effect.
+screen_fullscreen_text	Fullscreen:
+screen_grab_mouse_help	If activated, the mouse pointer is centered after every move; thus, it is unable to leave the window. This option is only useful when you play \g in a window.
+screen_grab_mouse_text	Grab Mouse:
+screen_mode_menu	Screen Mode
+screen_mode_menu_help	Screen resolution and stuff.
+screen_vsync_default_help	Do not touch the system defaults.
+screen_vsync_default_text	Default
+screen_vsync_help	What to do with the monitor's vertical sync signal.
+screen_vsync_off_help	Ignore the signal. This results in higher frame rates, but you won't see most of these frames; your monitor can't display them all. Usually a waste of resources and causes tearing artefacts.
+screen_vsync_off_text	Don't wait
+screen_vsync_on_help	Wait for it every frame. This usually results in very smooth animations at a frame rate limited by your monitor's refresh rate, and is the only way to make this game not use 100% CPU time. Recommended.
+screen_vsync_on_text	Wait
+screen_vsync_text	VSync:
+silence_help	Silence a specific player so they can't use public chat any more (/msg and /team still work)
+sound_menu_help	Sound quality settings.
+sound_menu_quality_help	Selects the quality of the sound; currently, only 16 bit stereo modes are available.
+sound_menu_quality_high_help	Sound output is 16 bit 44100 Hz stereo.
+sound_menu_quality_high_text	High
+sound_menu_quality_low_help	Sound output is 16 bit 11025 Hz stereo.
+sound_menu_quality_low_text	Low
+sound_menu_quality_medium_help	Sound output is 16 bit 22050 Hz stereo.
+sound_menu_quality_medium_text	Medium
+sound_menu_quality_off_help	Disables sound output completely.
+sound_menu_quality_off_text	Off
+sound_menu_quality_text	Sound Quality:
+sound_menu_sources_help	Gives the approximate number of sound sources to be mixed; setting it too low will result in important sound sources (your own engine) to be constantly turned on and off, too high values eat away too much CPU power. Six seems to be a good value for low-power CPUs.
+sound_menu_sources_text	Sound Sources:
+sound_menu_text	Sound Settings
+special_setup_menu_help	Configure settings to change features of game.
+special_setup_menu_text	Special Setup
+spectator_console_decoration	*SPEC*
+system_settings_menu_help	Configure sound, graphics and overall appearance of \g
+system_settings_menu_text	System Setup
+tab_completion_menu_help	If enabled, after typing someone's initial name, hit tab and it should automatically fill their name in your string. When it's disabled, it won't do it. This applies to all tab completion features avilable.
+tab_completion_menu_text	Tab Completion
+tab_completion_with_colors_menu_help	If enabled, after typing someone's initial name, hit tab and it should automatically fill their colored name in your string. When it's disabled, it won't do it. This applies to all tab completion features avilable.
+tab_completion_with_colors_menu_text	Tab Completion With Colors
+team_empty	Empty team
+team_menu_create	create new team/join any
+team_menu_create_help	Creates a new team and lets the current player join it, or, if that is not possible, joins any team.
+team_menu_help	Let the players change their teams or created new teams
+team_menu_info_current_team	Current team: \1
+team_menu_info_next_team	Next team: \1
+team_menu_join	join \1
+team_menu_join_help	Let the current player join the specified team
+team_menu_player_title	Choose team for \1
+team_menu_spectate	spectate
+team_menu_spectate_help	Quits the game and enters spectator mode.
+team_menu_title	Team Menu
+team_scoretable_name	Team:
+team_scoretable_score	Score:
+teams_help	Get a list of all teams with a somewhat graphic representation of their formation. Same as saying /teams
+texture_bilinear_help	Still ugly: textures are filtered, but still no detail level is selected. Not recommended.
+texture_bilinear_text	Bilinear
+texture_menuitem_help	Selects the texture mapping mode; note how it affects the menu background. The current state is:
+texture_mipmap_bilinear_help	Filtering and detail level selection. Not perfect, but usable on older 3D-accelerators.
+texture_mipmap_bilinear_text	Mipmap Bilinear
+texture_mipmap_nearest_help	No filtering, but detail level (MipMap) selection. If you use software rendering and want to see textures, use this mode.
+texture_mipmap_nearest_text	Mipmap Nearest
+texture_mipmap_trilinear_help	Filtering and interpolation between detail levels. Looks smoothest and is as fast as "Mipmap Bilinear" on most newer 3D-cards. Some renderers ignore this feature.
+texture_mipmap_trilinear_text	Mipmap Trilinear
+texture_mode_0_help	Floor Texture:
+texture_mode_1_help	Wall Textures:
+texture_mode_2_help	Object Textures:
+texture_mode_3_help	Font:
+texture_nearest_help	Fastest but ugliest: no filtering or detail level selection is performed. Not recommended.
+texture_nearest_text	Nearest
+texture_off_help	No textures at all
+texture_off_text	Off
+tweaks_infinity_help	Some planes (grid, sky...) have an infinite extension; if this feature is enabled, they are really drawn as infinite planes. Some OpenGL renderers do not seem to like this (all Windows versions I have seen...); disable it if the floor or sky textures are screwed up.
+tweaks_infinity_text	Infinity:
+version_info_misc_stuff	\n0xff8888Official website:0xRESETT https://armagetronad.net/\n0xff8888Official forums:0xRESETT https://forums3.armagetronad.net/\n0xff8888Wiki (strategies, tournaments, ...):0xRESETT https://wiki.armagetronad.net/\n0xff8888Project admins:0xRESETT z-man, Tank Program (guru3), Lucifer
+version_info_title	About this installation of \g
+version_info_version	Version of \g: \1
+voice_help	Reverse of SILENCE
+vote_approve	Approve
+vote_approve_help	By selecting this, you indicate that you approve the vote.
+vote_details_help	This menu entry determines your vote. Details: \1
+vote_dont_mind	Don't mind
+vote_dont_mind_help	By leaving this selected, you delay the casting of your vote.
+vote_expired	\1 (Already resolved)
+vote_new	New poll: "\1". Enter the main menu to vote on it.\n
+vote_reject	Reject
+vote_reject_help	By selecting this, you reject the vote.
+voting_menu_help	Vote on pending issues
+voting_menu_text	Vote
+walls_length_help	Length of the cycle walls in meters; negative values will make the walls infinite.
+window_size_help	Selects the window size. Changes will be be applied the next time you start \g or when you select "Apply Changes" below.
+window_size_text	Window Size:

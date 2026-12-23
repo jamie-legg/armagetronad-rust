@@ -1,0 +1,93 @@
+//! The client's settings, under their original names, and the texts of the game.
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+const DEFAULTS: &str = include_str!("defaults.cfg");
+pub struct Cfg { v: HashMap<String, String>, pub binds: Vec<(u16, String)>, pub logins: Vec<crate::login::Kept> }
+
+fn line(l: &str) -> Option<(&str, String)> {
+    let l = l.trim();
+    if l.is_empty() || l.starts_with('#') { return None }
+    let (k, v) = l.split_once(char::is_whitespace).unwrap_or((l, ""));
+    // the original writes spaces as "\ "
+    Some((k, v.trim().replace("\\ ", " ").replace("\\\\", "\\")))
+}
+/// Names that hold text of their own and are kept although they have no default.
+fn open_name(k: &str) -> bool { ["INSTANT_CHAT_STRING_1_", "FRIEND_", "BOOKMARK_"].iter().any(|p| k.starts_with(p)) }
+
+impl Cfg {
+    pub fn new() -> Cfg { Cfg { v: DEFAULTS.lines().filter_map(line).map(|(k, v)| (k.to_string(), v)).collect(), binds: vec![], logins: vec![] } }
+    fn path() -> PathBuf { std::env::current_exe().unwrap_or_default().with_file_name("user.cfg") }
+    /// The client's own file; the first time, what Armagetron Experimental has under the same names.
+    pub fn load() -> Cfg {
+        let mut c = Cfg::new();
+        let own = std::fs::read(Self::path());
+        let first = own.is_err();
+        let text = own.ok().or_else(|| std::fs::read(PathBuf::from(std::env::var_os("APPDATA")?).join("Armagetron Experimental/config/user_3_1_utf8.cfg")).ok());
+        if let Some(t) = text {
+            c.apply(&String::from_utf8_lossy(&t));
+            // passwords kept by another client stay with it
+            if !first { c.logins = String::from_utf8_lossy(&t).lines().filter_map(crate::login::Kept::read).collect() }
+            if first { for (k, v) in [("FULLSCREEN", "0")] { c.set(k, v) } }
+        }
+        c.binds = crate::binds::complete(std::mem::take(&mut c.binds));
+        c
+    }
+    /// Reads `NAME value` lines; returns the names nobody knows.
+    pub fn apply(&mut self, t: &str) -> Vec<String> {
+        let mut unknown = vec![];
+        for l in t.lines() {
+            let Some((k, v)) = line(l) else { continue };
+            if k == "KEYBOARD" { if let Some(b) = crate::binds::read(l) { self.binds.push(b) } }
+            else if self.v.contains_key(k) || open_name(k) { self.set(k, &v) } else { unknown.push(k.to_string()) }
+        }
+        unknown
+    }
+    pub fn save(&self) {
+        let mut o = String::new();
+        let mut k: Vec<_> = self.v.iter().collect();
+        k.sort();
+        let base = Cfg::new();
+        // names with a dot are notes of an open menu
+        for (k, v) in k { if !k.starts_with('.') && !(v.is_empty() && !base.has(k)) { o += &format!("{k} {}\n", v.replace('\\', "\\\\")) } }
+        for (c, a) in &self.binds { o += &format!("KEYBOARD SCANCODE_{} PLAYER_BIND {a} 1\n", crate::binds::name(*c)) }
+        for p in self.logins.iter().filter(|p| p.save) { o += &p.line() }
+        let _ = std::fs::write(Self::path(), o);
+    }
+    pub fn s(&self, k: &str) -> &str { self.v.get(k).map_or("", |s| s) }
+    pub fn has(&self, k: &str) -> bool { self.v.contains_key(k) }
+    pub fn f(&self, k: &str) -> f64 { self.s(k).parse().unwrap_or(0.0) }
+    pub fn i(&self, k: &str) -> i32 { let s = self.s(k); s.parse().unwrap_or_else(|_| s.parse::<f64>().unwrap_or(0.0) as i32) }
+    pub fn b(&self, k: &str) -> bool { self.i(k) != 0 }
+    pub fn set(&mut self, k: &str, v: &str) { self.v.insert(k.into(), v.into()); }
+    pub fn drop(&mut self, k: &str) -> String { self.v.remove(k).unwrap_or_default() }
+    /// Names that start like `s`, for the console's Tab key.
+    pub fn find(&self, s: &str, nth: usize) -> Option<String> {
+        let s = s.to_uppercase();
+        let mut v: Vec<_> = self.v.keys().filter(|k| k.contains(&s) && !k.starts_with('.')).collect();
+        v.sort();
+        v.get(nth % v.len().max(1)).map(|s| s.to_string())
+    }
+    pub fn color(&self) -> [u16; 3] { ["R", "G", "B"].map(|c| self.i(&format!("COLOR_{c}_1")).clamp(0, 15) as u16) }
+}
+
+thread_local! { static WORDS: HashMap<&'static str, &'static str> = include_str!("lang.txt").lines().filter_map(|l| l.split_once('\t')).collect(); }
+/// The original's text for a key, with its parameters \1 to \3 filled in.
+pub fn say(k: &str, p: &[&str]) -> String {
+    let mut s = WORDS.with(|w| w.get(k).map_or_else(|| k.to_string(), |s| s.to_string())).replace("\\n", "\n").replace("\\g", "Armagetron Advanced");
+    for (i, p) in p.iter().enumerate() { s = s.replace(&format!("\\{}", i + 1), p) }
+    s
+}
+pub fn t(k: &str) -> String { say(k, &[]) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn reads_the_original_format() {
+        let mut c = Cfg::new();
+        let u = c.apply(" PLAYER_1 a\\ b\nSTART_FOV_1 85\nADMIN_PASS secret\nKEYBOARD SCANCODE_J PLAYER_BIND CYCLE_TURN_RIGHT 1\n# x\n");
+        assert_eq!((c.s("PLAYER_1"), c.i("START_FOV_1"), u), ("a b", 85, vec!["ADMIN_PASS".to_string()]));
+        assert_eq!(c.binds, vec![(0x24, "CYCLE_TURN_RIGHT".to_string())]);
+        assert!(!c.has("ADMIN_PASS"));
+    }
+}

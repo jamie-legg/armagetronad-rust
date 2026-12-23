@@ -1,7 +1,7 @@
 //! The world as the original draws it: sky, floor, arena walls, cycle walls, cycles, zones, explosions.
 use crate::{cfg::Cfg, camera::*, math::*, net::Zone, render::*, sim::*, text::*};
 
-/// What the picture needs to know about each rider besides the simulation.
+/// What the picture needs to know about each player besides the simulation.
 #[derive(Clone, Default)]
 pub struct Body { pub id: u16, pub dir: V2, pub last_dir: V2, pub drive: V2, pub front: f64, pub rear: f64, pub skew: f64, pub skew_v: f64, pub trail: [f32; 3], pub chat: u8, pub lag: f64, pub spark: f64 }
 #[derive(Clone, Copy)]
@@ -52,13 +52,13 @@ impl Body {
     }
 }
 
-/// Standing wall parts without their holes: ends and distances. A dead rider's keep the length they had.
+/// Standing wall parts without their holes: ends and distances. A dead player's keep the length they had.
 pub fn pieces(w: &World, i: usize, now: f64) -> Vec<(V2, V2, f64, f64)> {
     let c = &w.cyc[i];
     let (lo, hi) = c.live_range(&w.set, if c.alive { now } else { c.death_time.min(now) });
     let mut v = vec![];
     if lo > hi { return v }
-    // the line being drawn ends at the rider and never leans: its start moves along sideways (gWall.cpp, real_Update)
+    // the line being drawn ends at the player and never leans: its start moves along sideways (gWall.cpp, real_Update)
     let (end, side) = (c.pos + c.offset, c.dir.turn(v2(0.0, 1.0)));
     let tail = c.tail + side * (end - c.tail).dot(side);
     for (a, b, d0, d1) in c.segs.iter().map(|s| (s.a, s.b, s.d0, s.d1)).chain([(tail, end, c.tail_dist, c.dist)]) {
@@ -73,7 +73,7 @@ pub fn pieces(w: &World, i: usize, now: f64) -> Vec<(V2, V2, f64, f64)> {
     v
 }
 
-/// Where a rider can be after `lag` seconds of turning one way as fast as possible.
+/// Where a player can be after `lag` seconds of turning one way as fast as possible.
 fn spiral(way: &dyn Fn(i32) -> V2, at: V2, n: i32, lag: f64, inc: i32, delay: f64, o: &mut Vec<V2>) -> bool {
     let side = way(1).y.signum() * inc as f64;
     let out = at + way(n) * lag;
@@ -314,7 +314,7 @@ impl Renderer {
         let back = c.dir.turn(v2(1.0, 0.0));
         let shift = if k.cfg.b("PREDICT_OBJECTS") { b.lag } else { 0.0 };
         let put = |q: V2| { let q = p + back.turn(v2((q.x - shift) * v, q.y * v)); [q.x as f32, q.y as f32, z] };
-        // directions as seen from the rider
+        // directions as seen from the player
         let way = |n: i32| { let w = (0..n.abs()).fold(c.wind, |w, _| k.w.turned(w, n.signum())); k.w.axes[w].turn(v2(c.dir.x, -c.dir.y)) };
         self.world(T::None); self.mode.near = true;
         if v * 2.0 * b.lag > 0.5 {

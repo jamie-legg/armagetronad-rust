@@ -122,7 +122,7 @@ impl Renderer {
     }
     pub fn off(&self, group: usize) -> bool { self.filter[group] < 0 }
     pub fn t(&self, t: T) -> u32 { self.tex[if self.filter[GROUP[t as usize]] < 0 && t != T::Font { 0 } else { t as usize }] }
-    /// Body and wheel pictures with the see-through parts filled with the rider's colour.
+    /// Body and wheel pictures with the see-through parts filled with the player's colour.
     pub fn cycle_art(&mut self, c: [f32; 3]) -> [u32; 2] {
         let k = c.map(|x| (x.clamp(0.0, 1.0) * 255.0) as u8);
         if let Some(t) = self.cyc.get(&k) { return *t }

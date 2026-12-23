@@ -37,9 +37,9 @@ UPDATE
 Close the game and extract the new version over the old one. user.cfg stays.
 
 NOT IN IT
-Left out: split screen, and hosting a game for others. Riding alone against computer riders works.
+Left out: split screen, and hosting a game for others. Playing alone against computer players works.
 Not there yet: looking around with the mouse, moviepack, other languages, controllers, first
-setup, tooltips, recordings, and Mac and Linux versions. The computer riders are simpler than the original's.
+setup, tooltips, recordings, and Mac and Linux versions. The computer players are simpler than the original's.
 
 REPORT A PROBLEM
 In #rcl-beta on the RCL Discord. Give the build above, your Windows version and graphics card,

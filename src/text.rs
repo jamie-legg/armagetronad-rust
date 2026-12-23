@@ -21,7 +21,7 @@ pub fn plain(s: &str) -> String {
 }
 pub fn len(s: &str) -> usize { plain(s).chars().count() }
 pub fn hex(c: [f32; 3]) -> String { let k = c.map(|x| (x.clamp(0.0, 1.0) * 255.0) as u32); format!("0x{:02x}{:02x}{:02x}", k[0], k[1], k[2]) }
-/// A name in its rider's colour.
+/// A name in its player's colour.
 pub fn tinted(name: &str, c: [f32; 3]) -> String { format!("{}{}0xRESETT", hex(c), name) }
 
 pub fn aspect_w(size: (i32, i32)) -> f32 { (4.0 / 3.0 * size.1 as f32 / size.0 as f32).min(1.0) }

@@ -39,35 +39,35 @@ pub fn think(w: &World, i: usize, b: &mut Bot, r: &mut Rng, now: f64) -> Option<
     Some(turn)
 }
 
-/// The original's computer riders, from the slowest to the quickest.
+/// The original's computer players, from the slowest to the quickest.
 const NAMES: [&str; 22] = ["Outlook", "Notepad", "Word", "Excel", "Emacs", "Vi", "Pine", "Elm", "LaTeX", "TeX", "Gcc", "Gdb", "MSVC++", "Photoshop", "Gimp", "Windows", "Linux", "Unreal", "Quake", "Cycles3D", "glTron", "ArmagetronAd"];
 const AI_RGB: [[f32; 3]; 13] = [[1., 0.2, 0.2], [0.2, 1., 0.2], [0.2, 0.2, 1.], [1., 1., 0.2], [1., 0.2, 1.], [0.2, 1., 1.], [1., 0.6, 0.2], [1., 0.2, 0.6], [0.6, 0.2, 1.], [0.2, 0.6, 1.], [1., 1., 1.], [0.2, 0.2, 0.2], [0.5, 0.5, 0.5]];
 const TEAM_RGB: [([u16; 3], &str); 8] = [([4, 8, 15], "blue"), ([15, 13, 0], "gold"), ([15, 1, 1], "red"), ([0, 15, 4], "green"), ([15, 4, 15], "violet"), ([4, 15, 15], "ugly"), ([15, 15, 15], "white"), ([7, 7, 7], "black")];
 
 /// Something the game wants to tell: a console line, or big words in the middle.
 pub enum Say { Con(String), Chat(String, String), Center(String, f64), Page(String, String, f64) }
-pub struct Rider { pub name: String, pub color: [u16; 3], pub score: i32, pub team: u16, pub ai: bool, iq: usize }
+pub struct Player { pub name: String, pub color: [u16; 3], pub score: i32, pub team: u16, pub ai: bool, iq: usize }
 pub struct Side { pub id: u16, pub name: String, pub color: [u16; 3], pub score: i32 }
 pub struct Local {
-    pub world: World, pub clock: f64, pub rng: Rng, bots: Vec<Bot>, pub riders: Vec<Rider>, pub teams: Vec<Side>, pub round: i32, pub games: u32, pub out: Vec<Say>,
+    pub world: World, pub clock: f64, pub rng: Rng, bots: Vec<Bot>, pub players: Vec<Player>, pub teams: Vec<Side>, pub round: i32, pub games: u32, pub out: Vec<Say>,
     map: String, next_look: f64, alive: usize, last_death: f64, winner: bool, win_time: f64, champion: bool, speed: f64, frac: i32, extra: String, count: i32,
 }
 pub const ME: usize = 0;
 fn part(c: [u16; 3]) -> [f32; 3] { c.map(|x| x as f32 / 15.0) }
-/// How a rider in a team looks: mostly the team's colour.
+/// How a player in a team looks: mostly the team's colour.
 pub fn blend(p: [u16; 3], t: [u16; 3]) -> [f32; 3] { let w = [2.0, 1.0, 2.0]; std::array::from_fn(|i| (w[i] * p[i] as f32 + 5.0 * t[i] as f32) / (15.0 * (5.0 + w[i]))) }
 
 impl Local {
     pub fn new(cfg: &mut Cfg, extra: &str) -> Local {
-        let mut l = Local { world: World::new(Settings::default()), clock: -4.0, rng: Rng::new(), bots: vec![], riders: vec![], teams: vec![], round: -1, games: 0, out: vec![], map: String::new(),
+        let mut l = Local { world: World::new(Settings::default()), clock: -4.0, rng: Rng::new(), bots: vec![], players: vec![], teams: vec![], round: -1, games: 0, out: vec![], map: String::new(),
             next_look: 0.0, alive: 0, last_death: -100.0, winner: false, win_time: 0.0, champion: false, speed: 1.0, frac: 3, extra: extra.into(), count: 0 };
-        l.riders.push(Rider { name: String::new(), color: [0; 3], score: 0, team: 0, ai: false, iq: 0 });
+        l.players.push(Player { name: String::new(), color: [0; 3], score: 0, team: 0, ai: false, iq: 0 });
         l.start(cfg);
         l
     }
     fn con(&mut self, k: &str, p: &[&str]) { self.out.push(Say::Con(say(k, p))) }
-    fn title(&self, i: usize) -> String { let r = &self.riders[i]; tinted(&r.name, part(r.color)) }
-    /// The settings of the next round, then teams and computer riders to match them.
+    fn title(&self, i: usize) -> String { let r = &self.players[i]; tinted(&r.name, part(r.color)) }
+    /// The settings of the next round, then teams and computer players to match them.
     fn setup(&mut self, cfg: &mut Cfg) {
         let mut s = Settings { ..Default::default() };
         s.size_mult = 2f64.powf(cfg.f("SP_SIZE_FACTOR") / 2.0); s.speed_mult = 2f64.powf(cfg.f("SP_SPEED_FACTOR") / 2.0);
@@ -78,10 +78,10 @@ impl Local {
         }
         self.world = World::new(s);
         let name = cfg.s("PLAYER_1").to_string();
-        let first = self.riders[ME].name.is_empty();
-        self.riders[ME].name = name; self.riders[ME].color = cfg.color();
+        let first = self.players[ME].name.is_empty();
+        self.players[ME].name = name; self.players[ME].color = cfg.color();
         let want = cfg.i("SP_NUM_AIS").max(cfg.i("SP_MIN_PLAYERS") - 1).clamp(0, 14) as usize;
-        // one team for us, the others share theirs; computer riders fill what is missing
+        // one team for us, the others share theirs; computer players fill what is missing
         let least = cfg.i("SP_TEAM_MIN_PLAYERS").clamp(1, 15) as usize;
         let most = (cfg.i("SP_TEAM_MAX_PLAYERS").max(1) as usize).max(least);
         let full = want.div_ceil(most);
@@ -89,28 +89,28 @@ impl Local {
         let n = full.max(teams("SP_TEAMS_MIN")).min(teams("SP_TEAMS_MAX"));
         let want = want.max((n + 1) * least - 1).min(14).max(n);
         let mates = if n == 0 { want } else { (least - 1).min(want - n) };
-        while self.riders.len() > want + 1 {
-            let (t, s) = (self.title(self.riders.len() - 1), self.riders.last().unwrap().score.to_string());
-            self.con("player_left_game", &[&t, &s]); self.riders.pop();
+        while self.players.len() > want + 1 {
+            let (t, s) = (self.title(self.players.len() - 1), self.players.last().unwrap().score.to_string());
+            self.con("player_left_game", &[&t, &s]); self.players.pop();
         }
-        while self.riders.len() < want + 1 {
+        while self.players.len() < want + 1 {
             let iq = cfg.i("SP_AI_IQ");
-            let free = (0..NAMES.len()).filter(|n| !self.riders.iter().any(|r| r.ai && r.iq == *n)).min_by_key(|n| (22 + 4 * *n as i32 - iq).abs()).unwrap_or(0);
-            let score = |c: [f32; 3]| self.riders.iter().map(|r| part(r.color)).chain([[0.2; 3]]).map(|q| { let d: f32 = (0..3).map(|i| (q[i] - c[i]).abs()).sum(); (-d * d * 4.0).exp() }).sum::<f32>();
+            let free = (0..NAMES.len()).filter(|n| !self.players.iter().any(|r| r.ai && r.iq == *n)).min_by_key(|n| (22 + 4 * *n as i32 - iq).abs()).unwrap_or(0);
+            let score = |c: [f32; 3]| self.players.iter().map(|r| part(r.color)).chain([[0.2; 3]]).map(|q| { let d: f32 = (0..3).map(|i| (q[i] - c[i]).abs()).sum(); (-d * d * 4.0).exp() }).sum::<f32>();
             let col = AI_RGB.iter().rev().min_by(|a, b| score(**a).total_cmp(&score(**b))).unwrap();
-            self.riders.push(Rider { name: NAMES[free].into(), color: col.map(|x| (x * 15.0) as u16), score: 0, team: 0, ai: true, iq: free });
-            let t = self.title(self.riders.len() - 1);
+            self.players.push(Player { name: NAMES[free].into(), color: col.map(|x| (x * 15.0) as u16), score: 0, team: 0, ai: true, iq: free });
+            let t = self.title(self.players.len() - 1);
             self.con("player_entered_game", &[&t]);
         }
         if first { let t = self.title(ME); self.con("player_entered_game", &[&t]) }
         self.teams.truncate(n + 1);
         while self.teams.len() < n + 1 { self.teams.push(Side { id: self.teams.len() as u16 + 1, name: String::new(), color: [0; 3], score: 0 }) }
-        for i in 0..self.riders.len() { self.riders[i].team = if i <= mates { 1 } else { let k = i - 1 - mates; (if n == full && least == 1 { k / most } else { k % n }) as u16 + 2 } }
+        for i in 0..self.players.len() { self.players[i].team = if i <= mates { 1 } else { let k = i - 1 - mates; (if n == full && least == 1 { k / most } else { k % n }) as u16 + 2 } }
         for k in 0..self.teams.len() {
-            let m: Vec<usize> = (0..self.riders.len()).filter(|i| self.riders[*i].team == k as u16 + 1).collect();
+            let m: Vec<usize> = (0..self.players.len()).filter(|i| self.players[*i].team == k as u16 + 1).collect();
             let own = cfg.s("TEAMNAME_1");
             let (name, color) = if m.len() > 1 { let (c, n) = TEAM_RGB[(k + 7) % 8]; (t(&format!("team_name_{n}")), c) }
-                else { (if k == 0 && !own.is_empty() { own.to_string() } else { self.riders[m[0]].name.clone() }, self.riders[m[0]].color) };
+                else { (if k == 0 && !own.is_empty() { own.to_string() } else { self.players[m[0]].name.clone() }, self.players[m[0]].color) };
             self.teams[k].name = name; self.teams[k].color = color;
         }
     }
@@ -126,14 +126,14 @@ impl Local {
         if w.spawns.is_empty() { let m = (w.lo + w.hi) * 0.5; w.spawns.push((m, v2(0.0, 1.0))) }
         // the teams with the fewest points choose their places first
         let n = w.spawns.len();
-        let mut order: Vec<usize> = (0..self.riders.len()).collect();
+        let mut order: Vec<usize> = (0..self.players.len()).collect();
         let mut rank: Vec<u16> = self.teams.iter().map(|t| t.id).collect(); rank.sort_by_key(|t| -self.teams[*t as usize - 1].score);
-        order.sort_by_key(|i| std::cmp::Reverse(rank.iter().position(|t| *t == self.riders[*i].team)));
+        order.sort_by_key(|i| std::cmp::Reverse(rank.iter().position(|t| *t == self.players[*i].team)));
         self.bots.clear();
-        for (i, r) in self.riders.iter().enumerate() {
+        for (i, r) in self.players.iter().enumerate() {
             let k = order.iter().position(|o| *o == i).unwrap();
             let (p, d) = w.spawns[k % n];
-            // riders beyond the last place line up behind and beside the first ones
+            // players beyond the last place line up behind and beside the first ones
             let (away, side) = ((k / n).div_ceil(2) as f64, if k / n % 2 == 1 { 1.0 } else { -1.0 });
             let p = p - d.turn(v2(2.202896, -side * 2.75362)) * away * w.set.speed_mult;
             let mut c = Cycle::new(p, d.norm(), 0.0, w.set.start_speed * w.set.speed_mult);
@@ -147,7 +147,7 @@ impl Local {
         let limit = cfg.i("SP_LIMIT_ROUNDS");
         if self.round < 0 {
             self.round = 0;
-            for r in &mut self.riders { r.score = 0 }
+            for r in &mut self.players { r.score = 0 }
             for t in &mut self.teams { t.score = 0 }
             self.con("gamestate_resetnow_console", &[]);
             if self.games > 1 { self.out.push(Say::Center(t("gamestate_resetnow_center"), 2.0)) }
@@ -232,21 +232,21 @@ impl Local {
             cfg.set("SP_AI_IQ", &iq.clamp(0, 100).to_string());
         }
     }
-    /// Points for a rider and the team, with the line that says why.
+    /// Points for a player and the team, with the line that says why.
     fn score(&mut self, i: Option<usize>, team: u16, n: i32, k: &str, third: &str) {
-        let who = match i { Some(i) => { self.riders[i].score += n; self.title(i) } None => { let t = &self.teams[team as usize - 1]; tinted(&t.name, part(t.color)) } };
-        if i.is_none() { if let Some(r) = self.riders.iter_mut().find(|r| r.team == team) { r.score += n } }
+        let who = match i { Some(i) => { self.players[i].score += n; self.title(i) } None => { let t = &self.teams[team as usize - 1]; tinted(&t.name, part(t.color)) } };
+        if i.is_none() { if let Some(r) = self.players.iter_mut().find(|r| r.team == team) { r.score += n } }
         self.teams[team as usize - 1].score += n;
         self.con(k, &[&who, &n.abs().to_string(), third]);
     }
     fn fell(&mut self, i: usize) {
         let hit = self.world.cyc[i].killer;
-        let team = self.riders[i].team;
+        let team = self.players[i].team;
         if hit < 0 { return self.score(Some(i), team, -2, "player_lose_rim", "") }
         let h = hit as usize;
         if h == i { return self.score(Some(i), team, -4, "player_lose_suicide", "") }
         let prey = self.title(i);
-        if self.riders[h].team == team { let a = self.title(h); self.con("player_teamkill", &[&a, &prey]) } else { let t = self.riders[h].team; self.score(Some(h), t, 3, "player_win_frag", &prey) }
+        if self.players[h].team == team { let a = self.title(h); self.con("player_teamkill", &[&a, &prey]) } else { let t = self.players[h].team; self.score(Some(h), t, 3, "player_win_frag", &prey) }
         self.score(Some(i), team, -2, "player_lose_frag", "");
     }
 }

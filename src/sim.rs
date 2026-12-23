@@ -31,7 +31,7 @@ pub struct Cycle {
     pub segs: Vec<Seg>, pub holes: Vec<Hole>,
     pub tail: V2, pub tail_dist: f64, pub tail_time: f64,
     pub ping: f64,
-    /// how old the news of this rider is: now, and smoothed
+    /// how old the news of this player is: now, and smoothed
     pub lag: (f64, f64),
     /// driven by syncs from a server: never dies from our own calculation
     pub remote: bool,
@@ -543,7 +543,7 @@ mod tests {
     }
     #[test] fn an_explosion_opens_a_line_still_being_drawn() {
         let mut w = world(); w.set.explosion = 2.0;
-        // a server's riders: one straight on, one that ends beside its line
+        // a server's players: one straight on, one that ends beside its line
         let (a, b) = (w.add(Cycle::new(v2(100.0, 200.0), v2(1.0, 0.0), 0.0, 30.0)), w.add(Cycle::new(v2(150.0, 100.0), v2(0.0, 1.0), 0.0, 30.0)));
         for i in [a, b] { w.cyc[i].remote = true }
         w.set.accel = 0.0; w.set.accel_enemy = 0.0;

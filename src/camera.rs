@@ -3,11 +3,11 @@ use crate::{cfg::Cfg, math::*, settings::Settings, sim::*};
 
 pub const IN: usize = 0; pub const CUSTOM: usize = 1; pub const FREE: usize = 2; pub const FOLLOW: usize = 3; pub const SMART: usize = 4; pub const SERVER: usize = 5; pub const SMART_IN: usize = 6;
 
-/// The rider we look at.
+/// The player we look at.
 #[derive(Clone, Copy)]
 pub struct Center { pub i: usize, pub pos: V2, pub dir: V2, pub cam_dir: V2, pub last_dir: V2, pub speed: f64, pub alive: bool, pub watch: bool, pub z: f64, pub skew: f64 }
 
-/// Heights of the arena's walls: they sink when they stand between the camera and the rider, and grow again.
+/// Heights of the arena's walls: they sink when they stand between the camera and the player, and grow again.
 #[derive(Default)]
 pub struct Rims { pub h: Vec<f64>, last: Vec<f64> }
 impl Rims {
@@ -81,7 +81,7 @@ impl Cam {
         self.pos = self.pos + self.dir * (mf * 0.25) + self.dir.turn(v2(0.0, ml * 0.25));
         self.fov = (self.fov / (1.0 + zoom * 0.1)).clamp(30.0, 160.0);
     }
-    /// A key going down or up: a glance looks along the grid from where the rider drives, and letting go swings back.
+    /// A key going down or up: a glance looks along the grid from where the player drives, and letting go swings back.
     fn ask(&mut self, cfg: &Cfg, w: &World, k: usize) {
         let way = [v2(0.0, 1.0), v2(0.0, -1.0), v2(-1.0, 0.0), v2(1.0, 0.0)][k];
         let base = |d: V2| w.axes[w.winding(d)].norm();
@@ -105,7 +105,7 @@ impl Cam {
     }
     fn clamps(&self, cfg: &Cfg, now: f64) -> bool { !cfg.b(if self.mode == SMART && now > -0.5 { "CAMERA_VISIBILITY_LOWER_WALL_SMART" } else { "CAMERA_VISIBILITY_LOWER_WALL" }) }
 
-    /// Makes the rider (and what is ahead) visible from `p`: sinks arena walls, or moves the camera round the wall.
+    /// Makes the player (and what is ahead) visible from `p`: sinks arena walls, or moves the camera round the wall.
     fn bound(&mut self, cfg: &Cfg, w: &World, rims: &mut Rims, now: f64, dt: f64, mut p: V2) -> V2 {
         self.z = self.z.max(0.1);
         if matches!(self.mode, IN | SMART_IN) { return p }
@@ -301,7 +301,7 @@ impl Cam {
     pub fn inside(&self) -> bool { matches!(self.mode, IN | SMART_IN) }
 }
 
-/// Pushes the camera sideways until the ray to the rider passes beside the wall that blocks it.
+/// Pushes the camera sideways until the ray to the player passes beside the wall that blocks it.
 #[allow(clippy::too_many_arguments)]
 fn around(w: &World, rims: &Rims, now: f64, p: V2, target: V2, o: V2, d: V2, ratio: f64, limit: &dyn Fn(f64) -> f64) -> V2 {
     let mut walls: Vec<(V2, V2, f64)> = w.rim.iter().zip(&rims.h).map(|(r, h)| (r.0, r.1, *h)).collect();
@@ -360,7 +360,7 @@ mod tests {
     use super::*;
     fn original() -> Cfg { let mut c = Cfg::new(); c.apply("CAMERA_CUSTOM_BACK 6\nCAMERA_CUSTOM_RISE 4\nCAMERA_CUSTOM_PITCH -.58"); c }
     fn center() -> Center { Center { i: 0, pos: v2(50.0, 50.0), dir: v2(0.0, 1.0), cam_dir: v2(0.0, 1.0), last_dir: v2(1.0, 0.0), speed: 30.0, alive: true, watch: true, z: 0.75, skew: 0.0 } }
-    #[test] fn custom_camera_settles_behind_the_rider() {
+    #[test] fn custom_camera_settles_behind_the_player() {
         let (cfg, w) = (original(), { let mut w = World::new(Default::default()); crate::map::load(&mut w, crate::map::SQUARE); w });
         let mut r = Rims::default(); r.grow(4, 10000.0, 0.0);
         let mut c = Cam::new(&cfg, &w.set, center());

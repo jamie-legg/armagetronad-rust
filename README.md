@@ -1,7 +1,7 @@
 # Armagetron Advanced v0.2.9-r
 
 A client for the light-cycle game [Armagetron Advanced](https://www.armagetronad.org), for Windows: the 0.2.9 sty+ct+ap client rebuilt small in Rust (the r).
-It plays on the same servers as the original, and alone against computer riders. It is one program file without an installer.
+It plays on the same servers as the original, and alone against computer players. It is one program file without an installer.
 A separate project, not made by the Armagetron Advanced team. It is young: expect bugs, and please report them.
 
 [Build it](#build-and-test) · [Plugins](PLUGINS.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Credits and licences](CREDITS.md)
@@ -31,12 +31,12 @@ that file once you store one. Passwords stored by another client are not taken o
 - `plugins/`: plugins, one file or folder each. [PLUGINS.md](PLUGINS.md) says how to make them; `samples/` has three. With none on, the game is as it was.
 
 ## Not in it
-Left out on purpose: split screen with players 2 to 4, and hosting a game for others. Riding alone against computer riders stays.
+Left out on purpose: split screen with players 2 to 4, and hosting a game for others. Playing alone against computer players stays.
 
 Not there (yet): moviepack, other languages, subcultures, first setup, tooltips,
 recordings, controllers, the output rate setting, downloading a server's settings and config files, Linux and Mac.
 Screen settings that no longer do anything (colour depth, Z buffer, check errors, resolution switching) are left out of the menu.
-The computer riders carry the original names and colours but think with simpler rules of their own.
+The computer players carry the original names and colours but think with simpler rules of their own.
 
 ## Size and speed, against the original
 Measured on 23 December 2026 on one PC (RTX 3090, i9-10900K, Windows 11), three runs each, middle value. The original is
@@ -55,7 +55,7 @@ Measured on 23 December 2026 on one PC (RTX 3090, i9-10900K, Windows 11), three 
 | Same, until the bike is there (the server decides) | 1.9 s | 2.1 s |
 | Graphics card busy at 240 frames a second, both at 210 MHz | 17 to 21% | 24 to 35% |
 
-**Lag.** On a test line of 105 ms both clients show other riders equally far behind (the lag-o-meter's size: 75 and 73 ms of travel), as that is
+**Lag.** On a test line of 105 ms both clients show other players equally far behind (the lag-o-meter's size: 75 and 73 ms of travel), as that is
 the way from the server to you. One thing differs on purpose: a turn is sent a second time in the next packet, about 17 ms later, so a lost packet delays it by that much and not by
 the 175 ms both needed to notice the loss. The copy has the same message number, so the server uses only the first to arrive.
 
@@ -87,7 +87,7 @@ For testing without a window:
 `python src/plug/test/packages.py folder`, then the tests with `RCL_PACKAGES=folder`, also reads a few hundred damaged plugins.
 `rcl.exe --nettest host:port seconds` rides on a server without a window.
 `rcl.exe --shot file.bmp seconds [--menu]` makes a picture without showing a window.
-`--script "0.5 k13;0.8 thi"` presses keys on that hidden window, `--trace file` notes where every rider is drawn.
+`--script "0.5 k13;0.8 thi"` presses keys on that hidden window, `--trace file` notes where every player is drawn.
 `rcl.exe --bench file` rides for a few seconds and writes how long each step took.
 
 ## Licence

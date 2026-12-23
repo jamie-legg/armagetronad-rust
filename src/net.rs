@@ -130,7 +130,7 @@ pub fn six(x: f64) -> String {
 fn after(a: u16, b: u16) -> bool { let d = a.wrapping_sub(b); d > 0 && d < 10000 }
 
 /// Message numbers are 16 bits and wrap every 65536 messages, minutes on a full server. What must be
-/// told apart for longer, which update of a rider is the newest, needs the wraps counted: each quarter
+/// told apart for longer, which update of a player is the newest, needs the wraps counted: each quarter
 /// of the numbers moves the next one on (nMessageIDExpander).
 struct Wide([u32; 4]);
 impl Wide {
@@ -173,7 +173,7 @@ impl Client {
         })
     }
     pub fn me(&self) -> u16 { self.me }
-    /// Where every rider and the end of the wall behind them is drawn, for tests.
+    /// Where every player and the end of the wall behind them is drawn, for tests.
     pub fn trace(&self, o: &mut impl std::io::Write) {
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
         for (i, c) in self.world.cyc.iter().enumerate().filter(|c| c.1.alive) {
@@ -713,7 +713,7 @@ impl Client {
                 self.stats.worst_fix = self.stats.worst_fix.max(fix); self.stats.sum_fix += fix;
             }
         } else { self.world.coast(i, until.max(now.min(time + 1.0))) }
-        // our own rider glides to the corrected place, the others are simply put there (gCycle::ReadSync, SyncEnemy)
+        // our own player glides to the corrected place, the others are simply put there (gCycle::ReadSync, SyncEnemy)
         let c = &mut self.world.cyc[i];
         if mine && !first {
             c.offset = was.offset + was.pos - c.pos;
@@ -755,7 +755,7 @@ impl Client {
     }
     /// Asks to join a team, or to make a new one.
     pub fn team(&mut self, id: Option<u16>) { if self.my_player != 0 { let me = self.my_player; self.send(23, match id { Some(t) => vec![me, 0, t], None => vec![me, 1] }); } }
-    /// The colour a rider's cycle gets.
+    /// The colour a player's cycle gets.
     pub fn paint(&self, p: &Player) -> [f32; 3] {
         match self.teams.get(&p.team) {
             Some(t) if !p.ai && self.players.values().any(|q| q.team == p.team && !q.ai) => {
@@ -874,7 +874,7 @@ mod tests {
     }
     #[test]
     fn a_respawn_gives_us_the_new_cycle() {
-        let mut c = Client::connect("127.0.0.1:9", "rider", [1, 2, 3]).unwrap();
+        let mut c = Client::connect("127.0.0.1:9", "player", [1, 2, 3]).unwrap();
         c.my_player = 7;
         cycle(&mut c, 100, 7, false); cycle(&mut c, 101, 8, true);
         assert_eq!(c.mine(), Some(0));
@@ -887,7 +887,7 @@ mod tests {
         assert_eq!(c.world.cyc.len(), 2, "the same cycle over and over is one cycle");
         assert_eq!(c.world.cyc[c.mine().unwrap()].id, 102);
     }
-    /// A server's word that a rider is somewhere else now.
+    /// A server's word that a player is somewhere else now.
     fn moved(c: &mut Client, o: u16, y: f64, turns: u16) {
         let mut d = vec![];
         for x in [1.05, 1.0, 0.0, 51.0, y, 20.0] { put_real(&mut d, x) }
@@ -898,8 +898,8 @@ mod tests {
         assert!(!r.bad);
     }
     #[test]
-    fn only_our_own_rider_glides_after_a_correction() {
-        let mut c = Client::connect("127.0.0.1:9", "rider", [1, 2, 3]).unwrap();
+    fn only_our_own_player_glides_after_a_correction() {
+        let mut c = Client::connect("127.0.0.1:9", "player", [1, 2, 3]).unwrap();
         c.my_player = 7;
         cycle(&mut c, 100, 7, true); cycle(&mut c, 101, 8, true);
         for o in [100, 101] { moved(&mut c, o, 53.0, 1) }
@@ -918,7 +918,7 @@ mod tests {
     }
     #[test]
     fn the_server_sets_the_ping_charity() {
-        let mut c = Client::connect("127.0.0.1:9", "rider", [1, 2, 3]).unwrap();
+        let mut c = Client::connect("127.0.0.1:9", "player", [1, 2, 3]).unwrap();
         assert_eq!(c.charity(), 0.0);
         let word = |n: &str, v: i32| { let mut d = vec![]; put_str(&mut d, n); put_int(&mut d, v); d };
         c.message(60, 20, &word("PING_CHARITY_SERVER", 300));
@@ -929,8 +929,8 @@ mod tests {
         assert_eq!((c.charity(), c.out.len()), (0.3, 1));
     }
     #[test]
-    fn the_newest_word_about_a_rider_counts_however_long_the_last_one_is_ago() {
-        let mut c = Client::connect("127.0.0.1:9", "rider", [1, 2, 3]).unwrap();
+    fn the_newest_word_about_a_player_counts_however_long_the_last_one_is_ago() {
+        let mut c = Client::connect("127.0.0.1:9", "player", [1, 2, 3]).unwrap();
         c.me = 1;
         let word = |typing: bool, score: i32| {
             let mut d = vec![9, 0, 15, 15, 15, 0];
@@ -957,7 +957,7 @@ mod tests {
     fn a_turn_goes_out_twice_in_two_packets() {
         let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         server.set_nonblocking(true).unwrap();
-        let mut c = Client::connect(&server.local_addr().unwrap().to_string(), "rider", [1, 2, 3]).unwrap();
+        let mut c = Client::connect(&server.local_addr().unwrap().to_string(), "player", [1, 2, 3]).unwrap();
         c.phase = Phase::Play; c.me = 1; c.last_rx = c.real(); c.asked = c.real();
         c.poll();
         let turn = c.send(321, vec![7; 15]);
@@ -973,7 +973,7 @@ mod tests {
     }
     #[test]
     fn keys_between_two_rounds_do_not_turn_the_new_bike() {
-        let mut c = Client::connect("127.0.0.1:9", "rider", [1, 2, 3]).unwrap();
+        let mut c = Client::connect("127.0.0.1:9", "player", [1, 2, 3]).unwrap();
         c.my_player = 7;
         cycle(&mut c, 100, 7, true);
         let t = c.real();
@@ -984,10 +984,10 @@ mod tests {
     }
     #[test]
     fn our_own_chat_mark_does_not_wait_for_the_server() {
-        let mut c = Client::connect("127.0.0.1:9", "rider", [1, 2, 3]).unwrap();
+        let mut c = Client::connect("127.0.0.1:9", "player", [1, 2, 3]).unwrap();
         c.phase = Phase::Play; c.me = 1; c.last_rx = c.real(); c.ids.push_back(9);
         c.poll();
-        let from_server = |id: u16, chat: u16| { let mut d = vec![id, 15, 15, 15, 0]; put_str(&mut d, "rider"); put_real(&mut d, 0.1); d.push(chat); put_int(&mut d, 0); d.extend([0, 0, 0]); d };
+        let from_server = |id: u16, chat: u16| { let mut d = vec![id, 15, 15, 15, 0]; put_str(&mut d, "player"); put_real(&mut d, 0.1); d.push(chat); put_int(&mut d, 0); d.extend([0, 0, 0]); d };
         c.chatting = true; c.poll();
         assert!(c.players[&9].chat);
         c.message(24, 50, &from_server(9, 1));

@@ -9,7 +9,7 @@ pub fn shows(id: &str) -> bool { PAGES.with(|p| p.borrow().iter().any(|x| x == i
 
 /// What was so in the last frame, to tell plugins what is new.
 #[derive(Default)]
-pub struct Track { pub mouse: f32, look: look::Look, riders: BTreeMap<u16, (String, bool)>, round: Option<u32>, second: f64, wanted: String, page: String }
+pub struct Track { pub mouse: f32, look: look::Look, players: BTreeMap<u16, (String, bool)>, round: Option<u32>, second: f64, wanted: String, page: String }
 
 /// Draws what the plugins want in this frame. Their picture is 1080 high, and as wide as the window makes it.
 pub fn plug_draw(p: &mut Plugins, r: &mut Renderer, hook: &CStr) {
@@ -87,7 +87,7 @@ impl App {
             let (w, name) = (g.world(), |n: &str| text::plain(n));
             s.time = Some(g.now());
             let own = g.me().and_then(|i| w.cyc.get(i)).filter(|c| c.alive);
-            s.players = self.rows.0.iter().filter(|r| r.active).map(|r| Rider { name: name(&r.name), team: self.rows.1.iter().find(|t| t.id == r.team).map_or(String::new(), |t| name(&t.name)), color: r.color, score: r.score, alive: r.alive, own: r.me }).collect();
+            s.players = self.rows.0.iter().filter(|r| r.active).map(|r| Player { name: name(&r.name), team: self.rows.1.iter().find(|t| t.id == r.team).map_or(String::new(), |t| name(&t.name)), color: r.color, score: r.score, alive: r.alive, own: r.me }).collect();
             s.me = self.rows.0.iter().find(|r| r.me).map(|r| Me { name: name(&r.name), alive: own.is_some(), score: r.score, ping: (r.ping * 1000.0).round(), speed: own.map_or(0.0, |c| c.speed()), rubber: own.map_or(0.0, |c| (c.rubber / w.set.rubber.max(0.01)).clamp(0.0, 1.0)), brakes: own.map_or(0.0, |c| c.brake_res.clamp(0.0, 1.0)) });
             if let Game::N(c) = g { s.address = Some(c.address()); s.ticket = w.set.plugins_ticket.chars().take(500).collect() }
             if !at.online { let me = g.me(); s.cycles = Some(w.cyc.iter().enumerate().map(|(i, c)| Cycle { name: name(&c.name), own: Some(i) == me, alive: c.alive, x: c.pos.x, y: c.pos.y, dx: c.dir.x, dy: c.dir.y, speed: c.speed() }).collect()) }
@@ -103,7 +103,7 @@ impl App {
             if !w.cyc.is_empty() { round = Some(self.round.0) }
         }
         let k = &mut self.plug_at;
-        let (was, before) = (std::mem::replace(&mut k.round, round), std::mem::replace(&mut k.riders, now.clone()));
+        let (was, before) = (std::mem::replace(&mut k.round, round), std::mem::replace(&mut k.players, now.clone()));
         if was != round {
             if was.is_some() { self.plug.every(c"on_round_end", &[]) }
             if round.is_some() { self.plug.every(c"on_round_start", &[]) }

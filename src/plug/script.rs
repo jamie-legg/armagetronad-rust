@@ -26,12 +26,12 @@ pub enum Ask { Log(String), Web { post: Option<String>, host: String, path: Stri
 #[derive(Clone, Default)]
 pub struct Me { pub name: String, pub alive: bool, pub score: i32, pub ping: f64, pub speed: f64, pub rubber: f64, pub brakes: f64 }
 #[derive(Clone, Default)]
-pub struct Rider { pub name: String, pub team: String, pub color: [f32; 3], pub score: i32, pub alive: bool, pub own: bool }
+pub struct Player { pub name: String, pub team: String, pub color: [f32; 3], pub score: i32, pub alive: bool, pub own: bool }
 #[derive(Clone, Default)]
 pub struct Cycle { pub name: String, pub own: bool, pub alive: bool, pub x: f64, pub y: f64, pub dx: f64, pub dy: f64, pub speed: f64 }
 /// What scripts can see of the game, taken once a frame.
 #[derive(Clone, Default)]
-pub struct Snap { pub time: Option<f64>, pub me: Option<Me>, pub players: Vec<Rider>, pub fps: u32, pub address: Option<String>, pub ticket: String, pub cycles: Option<Vec<Cycle>>, pub width: f32, pub running: Vec<String> }
+pub struct Snap { pub time: Option<f64>, pub me: Option<Me>, pub players: Vec<Player>, pub fps: u32, pub address: Option<String>, pub ticket: String, pub cycles: Option<Vec<Cycle>>, pub width: f32, pub running: Vec<String> }
 #[derive(Default)]
 pub struct Host { pub info: Info, pub files: Rc<Files>, pub at: At, pub snap: Rc<Snap>, pub settings: BTreeMap<String, Json>, pub changed: bool, pub draw: Vec<Draw>, pub rows: Vec<Row>, pub asks: Vec<Ask>, answer: Vec<u8> }
 

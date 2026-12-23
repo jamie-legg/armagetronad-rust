@@ -27,7 +27,7 @@ impl Game {
     fn rows(&self) -> (Vec<Row>, Vec<TeamRow>) {
         let part = |c: [u16; 3]| c.map(|x| (x as f32 / 15.0).min(1.0));
         let (mut r, t): (Vec<Row>, Vec<TeamRow>) = match self {
-            Game::L(l) => (l.riders.iter().enumerate().map(|(i, p)| Row { name: p.name.clone(), color: part(p.color), alive: l.world.cyc[i].alive, score: p.score, ping: 0.0, team: p.team, chat: false, active: true, me: i == local::ME }).collect(),
+            Game::L(l) => (l.players.iter().enumerate().map(|(i, p)| Row { name: p.name.clone(), color: part(p.color), alive: l.world.cyc[i].alive, score: p.score, ping: 0.0, team: p.team, chat: false, active: true, me: i == local::ME }).collect(),
                 l.teams.iter().map(|t| TeamRow { id: t.id, name: t.name.clone(), color: part(t.color), score: t.score }).collect()),
             Game::N(c) => (c.players.iter().map(|(id, p)| Row { name: p.name.clone(), color: part(p.rgb), alive: c.world.cyc.iter().any(|q| q.player == *id && q.alive), score: p.score, ping: if *id == c.my_player { c.ping } else { p.ping }, team: p.team, chat: p.chat, active: !p.gone, me: *id == c.my_player }).collect(),
                 c.teams.iter().map(|(id, t)| TeamRow { id: *id, name: t.name.clone(), color: part(t.rgb), score: t.score }).collect()),
@@ -347,7 +347,7 @@ impl App {
     fn speak(&mut self, s: &str) {
         if s.trim().is_empty() { return }
         self.history.retain(|h| h != s); self.history.push(s.into());
-        match &mut self.game { Some(Game::N(c)) => c.chat(s), Some(Game::L(l)) => { let r = &l.riders[local::ME]; let n = text::tinted(&r.name, r.color.map(|x| x as f32 / 15.0)); l.out.push(Say::Con(format!("{n}0xffff7f: {s}"))) } _ => {} }
+        match &mut self.game { Some(Game::N(c)) => c.chat(s), Some(Game::L(l)) => { let r = &l.players[local::ME]; let n = text::tinted(&r.name, r.color.map(|x| x as f32 / 15.0)); l.out.push(Say::Con(format!("{n}0xffff7f: {s}"))) } _ => {} }
     }
     fn command(&mut self, s: &str) {
         self.con.print(&format!("0x7f7fff > {s}"), self.clock);
@@ -497,7 +497,7 @@ impl App {
     }
     fn turns(&self) -> i32 { self.game.as_ref().and_then(|g| g.world().cyc.get(g.me()?)).map_or(-1, |c| if c.alive { c.turns as i32 } else { -2 }) }
     fn brake(&mut self, on: bool) { match &mut self.game { Some(Game::N(c)) => c.brake(on), Some(Game::L(l)) => l.world.set_brake(local::ME, on), None => {} } }
-    /// Watches another rider once our own is out.
+    /// Watches another player once our own is out.
     fn next(&mut self, d: i32) {
         let Some(g) = &self.game else { return };
         let v = &g.world().cyc;
@@ -572,7 +572,7 @@ impl App {
         if let Game::N(c) = g { let paint: Vec<Option<[f32; 3]>> = c.world.cyc.iter().map(|q| c.players.get(&q.player).map(|p| valid(c.paint(p), 1.0))).collect(); for (q, p) in c.world.cyc.iter_mut().zip(paint) { if let Some(p) = p { q.color = p } } }
         let w = g.world_mut();
         for i in 0..w.cyc.len() {
-            // what a server update moved is made up for smoothly, without showing a rider on the wrong side of a wall
+            // what a server update moved is made up for smoothly, without showing a player on the wrong side of a wall
             let c = &w.cyc[i];
             if c.offset == v2(0.0, 0.0) { continue }
             let v = c.speed().max(0.1);
@@ -606,7 +606,7 @@ impl App {
         if let Some(m) = up { if w.cyc[m].id != self.watch { self.watch = w.cyc[m].id; self.cam = None } self.watched = clock }
         else if target.is_some_and(|i| w.cyc[i].alive) { self.watched = clock }
         let lost = up.is_none() && (clock - self.watched > 2.0 || target.is_none());
-        // not while the riders of a new round are still arriving
+        // not while the players of a new round are still arriving
         let on = match g { Game::N(c) => c.riding(), Game::L(_) => true };
         if lost && on && now > 0.0 { self.watched = clock; self.next(1) }
         let g = self.game.as_ref().unwrap();
@@ -714,7 +714,7 @@ fn autopilot(c: &mut Client, r: &mut Rng) {
 }
 /// Rides on a server without a window and prints what happened.
 fn nettest(addr: &str, secs: f64) {
-    let mut c = match Client::connect(addr, "rust rider", [15, 4, 7]) { Ok(c) => c, Err(e) => { println!("{e}"); return } };
+    let mut c = match Client::connect(addr, "rust player", [15, 4, 7]) { Ok(c) => c, Err(e) => { println!("{e}"); return } };
     let (mut last, mut zig, mut rng) = (0.0, 6.0, Rng::new());
     while c.real() < secs {
         c.poll();

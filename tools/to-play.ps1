@@ -1,4 +1,4 @@
-# Puts the finished build from dist into the folder syn plays from. Keeps user.cfg, maps and screenshots.
+# Puts the finished build from dist into Games\RCL, for playing it. Keeps user.cfg, maps and screenshots.
 $play = Join-Path $env:USERPROFILE 'Games\RCL'
 $new = Join-Path $PSScriptRoot '..\dist\rcl-rust'
 $exe = Join-Path $play 'rcl.exe'

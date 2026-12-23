@@ -1,13 +1,17 @@
 # Armagetron Advanced v0.2.9-r
 
-The 0.2.9 sty+ct+ap client, rebuilt small in Rust (the r). Build it with `cargo build --release` on Windows (GNU toolchain).
+A client for the light-cycle game [Armagetron Advanced](https://www.armagetronad.org), for Windows: the 0.2.9 sty+ct+ap client rebuilt small in Rust (the r).
+It plays on the same servers as the original, and alone against computer riders. It is one program file without an installer.
+A separate project, not made by the Armagetron Advanced team. It is young: expect bugs, and please report them.
 
-A Windows program in one file. Unzip, start `rcl.exe`. Windows may warn about it because it is not signed.
+[Build it](#build-and-test) · [Plugins](PLUGINS.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Credits and licences](CREDITS.md)
+
+Start `rcl.exe` from a folder of its own; it keeps its files there. Windows may warn about it because it is not signed.
 
 Menus, texts, font, gauges, minimap, console, cameras, arena, cycles, walls and sounds follow the source of
 Armagetron Advanced 0.2.9-sty+ct+ap and use its own pictures, models and sounds.
 
-**Settings and keys.** The first start takes the original's defaults (its cursor keys set, and syn's camera), then every setting and key of the same name from
+**Settings and keys.** The first start takes the original's defaults (its cursor keys set; the camera is this client's own), then every setting and key of the same name from
 `%APPDATA%\Armagetron Experimental\config\user_3_1_utf8.cfg`, if that file exists. It is only read, never changed.
 The camera is not in that file, so its settings (back, rise, pitch, field of view, glances) and the floor's colour come once from `settings_visual.cfg` and
 `autoexec.cfg` in Experimental's own `config` folder. To read them again, set `CAMERA_IMPORTED 0` in `user.cfg`.
@@ -63,12 +67,28 @@ known yet, as the hidden test shows 44 W for both. `MAX_FPS 240` in `user.cfg` o
 shows about 4 ms later.
 
 ## Build and test
-`cargo build --release` and `cargo test --release` (no crates are used).
-The plugins' script language, Lua 5.4 in `src/lua`, is C, so a `gcc` is needed: MSYS2's mingw64 is found by itself, another one by its path in `RCL_CC`.
+You need 64-bit Windows and two things:
+
+1. [Rust](https://rustup.rs) with the GNU toolchain: `rustup toolchain install stable-x86_64-pc-windows-gnu`
+2. A `gcc` for the plugins' script language, Lua 5.4 in `src/lua`: install [MSYS2](https://www.msys2.org), then in its shell `pacman -S mingw-w64-x86_64-gcc`.
+   It is found by itself in `C:\msys64`; name another one by its path in `RCL_CC`.
+
+Then, in this folder:
+
+```
+cargo +stable-x86_64-pc-windows-gnu build --release
+cargo +stable-x86_64-pc-windows-gnu test --release
+```
+
+The program is `target\release\rcl.exe`. It needs no other file. No crates are used, so nothing else is downloaded.
+
+For testing without a window:
+
 `python src/plug/test/packages.py folder`, then the tests with `RCL_PACKAGES=folder`, also reads a few hundred damaged plugins.
 `rcl.exe --nettest host:port seconds` rides on a server without a window.
 `rcl.exe --shot file.bmp seconds [--menu]` makes a picture without showing a window.
 `--script "0.5 k13;0.8 thi"` presses keys on that hidden window, `--trace file` notes where every rider is drawn.
 `rcl.exe --bench file` rides for a few seconds and writes how long each step took.
 
-GPL-2.0-or-later, as a port of Armagetron Advanced; see COPYING.
+## Licence
+GPL-2.0-or-later, as a port of Armagetron Advanced; see [COPYING](COPYING) and [CREDITS.md](CREDITS.md).

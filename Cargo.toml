@@ -3,6 +3,8 @@ name = "rcl"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-2.0-or-later"
+repository = "https://github.com/syn-acc/armagetronad-rust"
+publish = false
 description = "A tiny light-cycle client for the Armagetron Advanced 0.2.9 protocol"
 
 [profile.release]

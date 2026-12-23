@@ -5,7 +5,7 @@
 The commit is exported to a folder of its own in target/package, tested and built there, so
 nothing uncommitted and nothing from a folder the game is played from can get in. The zip holds
 rcl.exe, a README, the licences, the plugin guide with its samples, and the complete source
-(the repository is private, and the GPL wants the source with the program). Beside it goes the
+(the GPL wants the source with the program). Beside it goes the
 .sha256 file the site's publish script checks.
 """
 import hashlib, io, os, re, subprocess, sys, tarfile, zipfile
@@ -87,6 +87,7 @@ def main():
         "COPYING.txt": (src / "COPYING").read_bytes(),
         "AGENT-SETUP.md": (src / "AGENT-SETUP.md").read_bytes(),
         "PLUGINS.md": (src / "PLUGINS.md").read_bytes(),
+        "CREDITS.md": (src / "CREDITS.md").read_bytes(),
     }
     a = src / "AUTHORS"
     if not a.exists():

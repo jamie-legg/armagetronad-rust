@@ -1,0 +1,32 @@
+name: Something is wrong
+description: A crash, a wrong picture, or a difference from the original client
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not attach `user.cfg`: it can hold a stored login. For a security problem use the Security tab instead, see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Say what you did just before. If the original client does it differently, say how.
+    validations: { required: true }
+  - type: input
+    id: build
+    attributes:
+      label: Build
+      description: The name of the zip, or the commit you built
+    validations: { required: true }
+  - type: input
+    id: pc
+    attributes:
+      label: Windows version and graphics card
+    validations: { required: true }
+  - type: input
+    id: server
+    attributes:
+      label: Server, if you were on one
+  - type: input
+    id: plugins
+    attributes:
+      label: Plugins that were on

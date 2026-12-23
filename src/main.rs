@@ -93,7 +93,7 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
         if !test && most >= 1.0 {
             let gap = std::time::Duration::from_secs_f64(1.0 / most as f64);
             due = (due + gap).max(Instant::now() - gap);
-            loop { let left = due.saturating_duration_since(Instant::now()); if left.is_zero() { break } if left.as_millis() > 1 { std::thread::sleep(std::time::Duration::from_millis(1)) } else { std::hint::spin_loop() } }
+            loop { let left = due.saturating_duration_since(Instant::now()); if left.is_zero() { break } match left.checked_sub(std::time::Duration::from_micros(700)) { Some(d) if d.as_micros() > 200 => std::thread::sleep(d), _ => std::hint::spin_loop() } }
         }
         while keys.first().is_some_and(|k| a.clock >= k.0) { let k = keys.remove(0); if let Some(p) = k.1.strip_prefix('=') { let px = a.draw(&mut r, size.0, size.1, true, 1.0 / 60.0); write_bmp(p, size.0, size.1, &px).map_err(|e| e.to_string())? } else { if let Some(b) = &mut b { b.say(&format!("key {:.1}", ms())) } w.post(&k.1) } }
         for i in w.pump() { if !test || script.is_some() { a.input(i) } }
@@ -222,7 +222,7 @@ impl App {
             ("quit", _) => self.quit = true,
             ("internet", _) => self.browser = Some(Browser::new(&self.cfg, false)),
             ("lan", _) => self.browser = Some(Browser::new(&self.cfg, true)),
-            ("connect", i) => { let (a, p) = (self.cfg.s(&format!("BOOKMARK_{i}_ADDRESS")).trim().to_string(), self.cfg.i(&format!("BOOKMARK_{i}_PORT"))); if !a.is_empty() { self.cfg.save(); let n = self.cfg.s(&format!("BOOKMARK_{i}_NAME")).to_string(); let a = if a.contains(':') { a } else { format!("{a}:{}", if p > 0 { p } else { 4534 }) }; self.join(&a, if i == "0" || n.is_empty() { &a } else { &n }) } }
+            ("connect", i) => { let (a, p) = (self.cfg.s(&format!("BOOKMARK_{i}_ADDRESS")).trim().to_string(), self.cfg.i(&format!("BOOKMARK_{i}_PORT"))); if !a.is_empty() { self.cfg.save(); let n = self.cfg.s(&format!("BOOKMARK_{i}_NAME")).to_string(); let a = if a.contains(':') { a } else { format!("{a}:{}", if p > 0 { p } else { 4534 }) }; self.join(&a, if i == "0" || n.is_empty() { a.split(':').next().unwrap_or(&a) } else { &n }) } }
             ("save", _) => { self.cfg.save(); self.ui.stack.pop(); }
             ("load", _) => { self.cfg = Cfg::load(); self.window = true }
             ("defaults", _) => { let d = Cfg::new(); for k in ["SPARKS", "EXPLOSION", "SKY_WOBBLE", "LOWER_SKY", "UPPER_SKY", "HIGH_RIM", "FLOOR_DETAIL", "TEXTURE_MODE_0", "TEXTURE_MODE_1", "TEXTURE_MODE_2", "TEXTURE_MODE_3", "INFINITY_PLANE", "SHOW_FPS"] { self.cfg.set(k, d.s(k)) } }
@@ -537,11 +537,14 @@ impl App {
                 if c.name != want.0 { c.name = want.0.into() } if c.team_name != want.1 { c.team_name = want.1.into() }
                 c.my = net::Mine::read(&self.cfg);
                 c.color = self.cfg.color(); c.spectator = self.cfg.b("SPECTATOR_MODE_1") || self.notice.is_some(); c.chatting = self.ui.open();
-                let (was, seen) = (c.phase.clone(), c.seen());
+                let (was, seen, known) = (c.phase.clone(), c.seen(), c.known());
                 c.poll();
-                if was == Phase::Login && c.phase == Phase::Play { for s in browser::entry(c.me()).into_iter().chain([t("network_connecting_gamestate")]) { self.con.print(&s, clock) } }
-                if !seen && c.seen() { self.con.print(&t("network_syncing_gamestate"), clock) }
-                if c.seen() && self.cam.is_none() && c.stats.rounds == 0 { self.con.center(&t("network_login_sync"), 0.0, clock) }
+                // each step is told when it is done, among what the server says meanwhile
+                let said = |c: &mut Client, s: String| c.out.push(Say::Con(s));
+                if was == Phase::Login && c.phase == Phase::Play { for s in browser::entry(c.me()).into_iter().take(2) { said(c, s) } }
+                if !known && c.known() { for s in browser::entry(0).into_iter().skip(2).chain([t("network_connecting_gamestate")]) { said(c, s) } }
+                if !(known && seen) && c.known() && c.seen() { said(c, t("network_syncing_gamestate")) }
+                if c.seen() && self.cam.is_none() && c.stats.rounds == 0 && !c.synced() { self.con.center(&t("network_login_sync"), 0.0, clock) }
                 if auto { autopilot(c, &mut self.rng) }
                 if let Phase::Over(w, s) = &c.phase { over = Some((*w, s.clone())) }
             }
@@ -593,10 +596,13 @@ impl App {
         }
         // whom we look at: ourselves, or two seconds after the end someone still riding
         let target = w.cyc.iter().position(|c| c.id == self.watch && self.watch != 0);
-        if let Some(m) = me.filter(|m| w.cyc.get(*m).is_some_and(|c| c.alive)) { if w.cyc[m].id != self.watch { self.watch = w.cyc[m].id; self.cam = None } self.watched = clock }
+        let up = me.filter(|m| w.cyc.get(*m).is_some_and(|c| c.alive));
+        if let Some(m) = up { if w.cyc[m].id != self.watch { self.watch = w.cyc[m].id; self.cam = None } self.watched = clock }
         else if target.is_some_and(|i| w.cyc[i].alive) { self.watched = clock }
-        let lost = clock - self.watched > 2.0 || target.is_none();
-        if lost && now > 0.0 { self.watched = clock; self.next(1) }
+        let lost = up.is_none() && (clock - self.watched > 2.0 || target.is_none());
+        // not while the riders of a new round are still arriving
+        let on = match g { Game::N(c) => c.riding(), Game::L(_) => true };
+        if lost && on && now > 0.0 { self.watched = clock; self.next(1) }
         let g = self.game.as_ref().unwrap();
         let w = g.world();
         if self.watch == 0 { if let Some(c) = me.and_then(|m| w.cyc.get(m)).or(w.cyc.first()) { self.watch = c.id } }

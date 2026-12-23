@@ -50,9 +50,9 @@ pub struct Client {
     ids: VecDeque<u16>, asked: f64,
     state: u16, state_next: u16, clock: Option<(f64, f64)>, synced: Option<f64>, count: i32, fetching: Option<Receiver<Result<String, String>>>,
     pub players: BTreeMap<u16, Player>, pub teams: BTreeMap<u16, Team>, pub zones: Vec<Zone>,
-    kinds: BTreeMap<u16, u16>, sync_ids: BTreeMap<u16, u16>, walls: BTreeMap<u16, NetWall>, wall_holes: BTreeMap<u16, Vec<Hole>>, dests: VecDeque<Dest>,
+    kinds: BTreeMap<u16, u16>, sync_ids: BTreeMap<u16, u32>, wide: Wide, walls: BTreeMap<u16, NetWall>, wall_holes: BTreeMap<u16, Vec<Hole>>, dests: VecDeque<Dest>,
     pub my_player: u16, pub name: String, pub color: [u16; 3],
-    pub out: Vec<Say>, pub team_name: String, pub spectator: bool, pub chatting: bool, told: String, tail: String, /// when set, this is a call to a master server: the servers it names
+    pub out: Vec<Say>, pub team_name: String, pub spectator: bool, pub chatting: bool, told: String, tail: String, ordered: BTreeMap<String, (u32, String)>, count_ids: u32, doubt: bool, traffic: ([u32; 2], [u32; 2], Option<f64>), /// when set, this is a call to a master server: the servers it names
     pub list: Option<Vec<(String, u16)>>,
     pub world: World, pub stats: Stats,
     pub my: Mine, version: i32, told_user: Option<String>, pub ask: Option<Request>, pub votes: Vec<Vote>, pub muted: BTreeSet<u16>, pub ended: bool,
@@ -115,7 +115,38 @@ impl Lag {
     }
 }
 
+/// Every setting a server can order, its kind on the wire (F real, I int, B and U one word, S text) and the value before that.
+const ORDERS: &str = include_str!("net.txt");
+fn orders() -> impl Iterator<Item = (&'static str, u8, &'static str)> { ORDERS.lines().filter_map(|l| { let mut w = l.splitn(3, ' '); Some((w.next()?, w.next()?.as_bytes()[0], w.next()?)) }) }
+/// A number as C++ prints it: six digits at most.
+pub fn six(x: f64) -> String {
+    if x == 0.0 || !x.is_finite() { return "0".into() }
+    let s = format!("{x:.5e}");
+    let (m, e) = s.split_once('e').unwrap();
+    let e: i32 = e.parse().unwrap_or(0);
+    let cut = |s: &str| if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s.to_string() };
+    if (-4..6).contains(&e) { cut(&format!("{x:.*}", (5 - e) as usize)) } else { format!("{}e{}{:02}", cut(m), if e < 0 { '-' } else { '+' }, e.abs()) }
+}
 fn after(a: u16, b: u16) -> bool { let d = a.wrapping_sub(b); d > 0 && d < 10000 }
+
+/// Message numbers are 16 bits and wrap every 65536 messages, minutes on a full server. What must be
+/// told apart for longer, which update of a rider is the newest, needs the wraps counted: each quarter
+/// of the numbers moves the next one on (nMessageIDExpander).
+struct Wide([u32; 4]);
+impl Wide {
+    fn new() -> Self { Wide([0, 1 << 14, 2 << 14, 3 << 14]) }
+    fn grow(&mut self, id: u16) -> u32 {
+        let q = (id >> 14) as usize;
+        self.0[(q + 1) & 3] = self.0[q].wrapping_add(1 << 14);
+        self.0[q] | id as u32
+    }
+}
+/// sn_Update: is this newer than the last one? 0 is "none yet".
+fn newer(old: &mut u32, n: u32) -> bool {
+    let new = *old == 0 || (old.wrapping_sub(n) as i32) < 0;
+    if new { *old = n }
+    new
+}
 
 impl Client {
     pub fn address(&self) -> String { self.addr.to_string() }
@@ -126,14 +157,17 @@ impl Client {
         let sock = UdpSocket::bind(if addr.ip().is_loopback() { "127.0.0.1:0" } else { "0.0.0.0:0" }).map_err(|e| e.to_string())?;
         sock.set_nonblocking(true).map_err(|e| e.to_string())?;
         let mut r = Rng::new();
+        // what a server does not mention stays as the original starts with, not as a game of our own does
+        let mut set = Settings::default();
+        for (n, _, v) in orders() { match set.slot(n) { Some(Slot::F(f)) => *f = v.parse().unwrap_or(*f), Some(Slot::I(f)) => *f = v.parse().unwrap_or(*f), Some(Slot::B(f)) => *f = v == "1", _ => {} } }
         Ok(Client {
             sock, addr, t0: Instant::now(), phase: Phase::Login, me: 0, next_id: 17, last_rx: 0.0, next_login: 0.0, start: 0.0, joined: 0.0,
             salt: std::array::from_fn(|_| r.u() as u16),
             unacked: vec![], acks: vec![], high: 0, recent: VecDeque::new(), packet: vec![], ping: 0.1, pg: Ping::new(),
             ids: VecDeque::new(), asked: -9.0, state: 0, state_next: 0, clock: None, synced: None, count: 0, fetching: None,
-            players: BTreeMap::new(), teams: BTreeMap::new(), zones: vec![], kinds: BTreeMap::new(), sync_ids: BTreeMap::new(), walls: BTreeMap::new(),
+            players: BTreeMap::new(), teams: BTreeMap::new(), zones: vec![], kinds: BTreeMap::new(), sync_ids: BTreeMap::new(), wide: Wide::new(), walls: BTreeMap::new(),
             wall_holes: BTreeMap::new(), dests: VecDeque::new(), my_player: 0, name: name.into(), color,
-            out: vec![], team_name: String::new(), spectator: false, chatting: false, told: String::new(), tail: String::new(), list: None, world: World::new(Settings::default()), stats: Stats::default(),
+            out: vec![], team_name: String::new(), spectator: false, chatting: false, told: String::new(), tail: String::new(), list: None, world: World::new(set), ordered: BTreeMap::new(), count_ids: 0, doubt: false, traffic: ([0; 2], [0; 2], None), stats: Stats::default(),
             ticks: Avg::default(), steady: Avg::default(), base: 0.0, last_poll: 0.0, frame: 0.0, lag: Lag::default(),
             my: Mine::default(), version: 0, told_user: None, ask: None, votes: vec![], muted: BTreeSet::new(), ended: false,
         })
@@ -149,6 +183,9 @@ impl Client {
         }
     }
     /// The server has told us of its game.
+    pub fn riding(&self) -> bool { self.state == 50 }
+    /// The server has numbered the things we may make: the first half of the way in.
+    pub fn known(&self) -> bool { self.count_ids > 0 }
     pub fn seen(&self) -> bool { self.state_next != 0 }
     pub fn real(&self) -> f64 { self.t0.elapsed().as_secs_f64() }
     /// Current game time; negative while the round counts down.
@@ -166,6 +203,7 @@ impl Client {
         self.packet.push(self.me);
         let b: Vec<u8> = self.packet.iter().flat_map(|w| w.to_be_bytes()).collect();
         let _ = self.sock.send_to(&b, self.addr);
+        self.traffic.0[0] += 1; self.traffic.0[1] += b.len() as u32 + 32;
         self.packet.clear();
     }
     fn send(&mut self, desc: u16, data: Vec<u16>) -> u16 {
@@ -214,6 +252,7 @@ impl Client {
             };
             if from != self.addr { continue }
             self.last_rx = t;
+            self.traffic.1[0] += 1; self.traffic.1[1] += n as u32 + 32;
             let (msgs, _) = split(&b[..n]);
             for (desc, id, data) in msgs { self.message(desc, id, &data) }
         }
@@ -249,6 +288,7 @@ impl Client {
                 if self.recent.len() > 1000 { self.recent.pop_front(); }
             }
         }
+        let long = self.wide.grow(id);
         let mut r = Rd::new(data);
         match desc {
             1 => {
@@ -280,28 +320,23 @@ impl Client {
             9 => { let s = r.str(); if !s.is_empty() { self.out.push(Say::Center(s, 2.0)) } }
             20 => while !r.end() {
                 let (id, n) = (r.u(), r.u());
+                self.count_ids += n as u32;
                 for k in 0..n.min(200) { if self.ids.len() < 500 { self.ids.push_back(id.wrapping_add(k)) } }
             },
             22 => for id in data { self.destroy(*id) },
-            24 => { let o = r.u(); self.sync(o, id, &mut r) }
+            24 => { let o = r.u(); self.sync(o, long, &mut r) }
             26 => { self.clear_objects(); self.ids.clear(); self.ask_ids() }
             28 => { r.real(); r.u(); let k = r.u(); self.flush_acks(); self.send(27, vec![k]); }
             40 => if let Some(q) = Request::read(&mut r) { if self.ask.is_none() { self.ask = Some(q) } },
             50 => { let (p, n) = (r.int(), r.str()); if let Some(l) = &mut self.list { if !r.bad && l.len() < 2000 { l.push((n, p as u16)) } } }
             60 => {
                 let name = r.str();
-                match self.world.set.slot(&name) {
-                    Some(Slot::F(f)) => { let x = r.real(); if !r.bad { *f = x } }
-                    Some(Slot::I(f)) => { let x = r.int(); if !r.bad { *f = x } }
-                    Some(Slot::B(f)) => { let x = r.u(); if !r.bad { *f = x != 0 } }
-                    Some(Slot::S(f)) => { let x = r.str(); if !r.bad { *f = x } }
-                    None => {}
-                }
+                self.order(name, long, &mut r);
             }
             201 | 330 | 210 | 220 | 331 | 300 | 310 | 320 | 340 => {
                 let (o, _owner) = (r.u(), r.u());
                 self.create(desc, o, &mut r);
-                self.sync_ids.insert(o, id);
+                self.sync_ids.insert(o, long);
             }
             202 => { let o = r.u(); if o != self.my_player { self.players.remove(&o); } }
             203 => { let o = r.u(); let s = r.str(); self.heard(o, s.trim_end_matches('\n')) }
@@ -381,6 +416,34 @@ impl Client {
         self.players.clear(); self.teams.clear(); self.sync_ids.clear(); self.kinds.clear(); self.my_player = 0; self.told_user = None; self.muted.clear(); self.clock = None; self.synced = None;
         self.state = 0; self.state_next = 0; self.clear_round();
     }
+    /// The server sets a setting; the console says so if that changes anything (nConfig.cpp).
+    fn order(&mut self, name: String, id: u32, r: &mut Rd) {
+        let row = orders().find(|o| o.0 == name);
+        let old = self.ordered.get(&name);
+        if old.is_some_and(|o| !newer(&mut o.0.clone(), id)) { return }
+        let was = old.map_or(row.map_or("", |o| o.2), |o| &o.1).to_string();
+        let slot = self.world.set.slot(&name);
+        let kind = match (&slot, row) { (_, Some(o)) => o.1, (Some(Slot::F(_)), _) => b'F', (Some(Slot::I(_)), _) => b'I', (Some(Slot::B(_)), _) => b'B', (Some(Slot::S(_)), _) => b'S', _ => {
+            if !self.doubt { self.doubt = true; self.say(&tell("nconfig_error_unknown", &[&name])) }
+            return;
+        } };
+        let (x, now) = match kind { b'F' => { let x = r.real(); (x, six(x)) } b'S' => (0.0, r.str()), b'I' => { let x = r.int(); (x as f64, x.to_string()) } _ => { let x = r.u() as i16; (x as f64, x.to_string()) } };
+        if r.bad { return }
+        match slot { Some(Slot::F(f)) => *f = x, Some(Slot::I(f)) => *f = x as i32, Some(Slot::B(f)) => *f = x != 0.0, Some(Slot::S(f)) => *f = now.clone(), None => {} }
+        let far = |a: f64, b: f64| 1000.0 * (a - b).abs() > a.abs() + b.abs();
+        if row.is_some() && (if kind == b'F' { far(x, was.parse().unwrap_or(0.0)) } else { now != was }) { self.say(&format!("0xff4c4c{}", tell("nconfig_value_changed", &[&name, &was, &now]))) }
+        self.ordered.insert(name, (id, now));
+    }
+    /// What went over the line since the last time, said when an arena is made (sn_Statistics).
+    fn statistics(&mut self) {
+        let t = self.real();
+        let dt = t - self.traffic.2.replace(t).unwrap_or(0.0);
+        let (o, i) = (std::mem::take(&mut self.traffic.0), std::mem::take(&mut self.traffic.1));
+        if dt <= 0.0 || o[0] == 0 { return }
+        let v = [six(dt), o[1].to_string(), o[0].to_string(), six(o[1] as f64 / dt), i[1].to_string(), i[0].to_string(), six(i[1] as f64 / dt)];
+        let v: Vec<&str> = v.iter().map(|s| &**s).collect();
+        for k in ["network_statistics1", "network_statistics2", "network_statistics3"] { self.say(&tell(k, &v)) }
+    }
     fn clear_round(&mut self) { self.world.cyc.clear(); self.zones.clear(); self.walls.clear(); self.wall_holes.clear(); self.dests.clear() }
 
     fn create(&mut self, desc: u16, o: u16, r: &mut Rd) {
@@ -413,10 +476,9 @@ impl Client {
         // remember what kind of object this is
         self.kinds.insert(o, desc);
     }
-    fn sync(&mut self, o: u16, msg: u16, r: &mut Rd) {
+    fn sync(&mut self, o: u16, msg: u32, r: &mut Rd) {
         let Some(kind) = self.kinds.get(&o).copied() else { return };
-        if let Some(&last) = self.sync_ids.get(&o) { if msg != 0 && !after(msg, last) { return } }
-        self.sync_ids.insert(o, msg);
+        if !newer(self.sync_ids.entry(o).or_default(), msg) { return }
         match kind {
             201 | 330 => self.player_sync(o, r),
             220 | 331 => self.team_sync(o, r),
@@ -481,7 +543,7 @@ impl Client {
         self.ticks.add(v, 1.0 / bad);
     }
     /// Whether our clock is good enough to be shown; after ten seconds it has to be (eTimer.cpp).
-    fn synced(&mut self) -> bool {
+    pub fn synced(&mut self) -> bool {
         let (t, Some((off, _))) = (self.real(), self.clock) else { return false };
         let from = *self.synced.get_or_insert(t);
         if t - from > 10.0 || self.ticks.doubt() < 0.01 && (self.base + self.ticks.mean() - off).abs() < 0.01 { self.synced = Some(f64::MIN) }
@@ -771,6 +833,7 @@ impl Client {
                         Err(_) => {}
                     }
                     self.fetching = None;
+                    self.statistics();
                 }
                 50 => self.stats.rounds += 1,
                 60 => { self.clear_round(); self.ended = true }
@@ -839,8 +902,41 @@ mod tests {
     fn the_server_sets_the_ping_charity() {
         let mut c = Client::connect("127.0.0.1:9", "rider", [1, 2, 3]).unwrap();
         assert_eq!(c.charity(), 0.0);
-        c.world.set.slot("PING_CHARITY_SERVER");
-        c.world.set.charity = 300;
+        let word = |n: &str, v: i32| { let mut d = vec![]; put_str(&mut d, n); put_int(&mut d, v); d };
+        c.message(60, 20, &word("PING_CHARITY_SERVER", 300));
         assert_eq!(c.charity(), 0.3);
+        assert!(matches!(&c.out[..], [Say::Con(s)] if s == "0xff4c4cPING_CHARITY_SERVER changed from 0 to 300 on server order."), "{:?}", c.out.len());
+        // one that comes too late changes nothing
+        c.message(60, 19, &word("PING_CHARITY_SERVER", 100));
+        assert_eq!((c.charity(), c.out.len()), (0.3, 1));
+    }
+    #[test]
+    fn the_newest_word_about_a_rider_counts_however_long_the_last_one_is_ago() {
+        let mut c = Client::connect("127.0.0.1:9", "rider", [1, 2, 3]).unwrap();
+        c.me = 1;
+        let word = |typing: bool, score: i32| {
+            let mut d = vec![9, 0, 15, 15, 15, 0];
+            put_str(&mut d, "other"); put_real(&mut d, 0.1); d.push(typing as u16); put_int(&mut d, score); d.extend([0, 0, 0]);
+            d
+        };
+        // the server counts on for everyone's messages; of those we get every tenth here
+        let mut n = 60000u32;
+        c.message(201, n as u16, &word(false, 0));
+        for (i, gap) in [500, 9000, 11000, 30000, 40000, 64000, 70000, 200000].into_iter().enumerate() {
+            let typing = i % 2 == 0;
+            for k in (n + 10..n + gap).step_by(10) { if k as u16 != 0 { c.message(9, k as u16, &[0]) } }
+            let mut d = word(typing, i as i32); d.remove(1);
+            c.message(24, (n + gap) as u16, &d);
+            assert_eq!((c.players[&9].chat, c.players[&9].score), (typing, i as i32), "{gap} messages later");
+            // what was sent before that but arrives after it changes nothing
+            let mut d = word(!typing, 99); d.remove(1);
+            c.message(24, (n + gap - 5) as u16, &d);
+            assert_eq!((c.players[&9].chat, c.players[&9].score), (typing, i as i32), "late");
+            n += gap;
+        }
+    }
+    #[test]
+    fn numbers_look_as_in_the_original() {
+        for (x, s) in [(0.353553391, "0.353553"), (0.00000999868, "9.99868e-06"), (0.0001, "0.0001"), (30.0, "30"), (395.4781, "395.478"), (1168.637, "1168.64"), (1234567.0, "1.23457e+06"), (-0.7, "-0.7"), (0.0, "0")] { assert_eq!(six(x), s) }
     }
 }

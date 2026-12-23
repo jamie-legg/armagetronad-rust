@@ -23,6 +23,7 @@ config_save_changed_help	Save the changed config to config_changed.cfg in var di
 config_save_changed_text	Save Changed Config
 config_setup_menu_help	Configuration settings to load or save per options.
 config_setup_menu_text	Config Setup
+console_repetition	(\1 times)\n
 dead_console_decoration	*DEAD*
 detail_floor_2tex_help	Just as in "Textured Plane", the floor is an infinite textured plane. But here, the two groups of lines are drawn in two separate rendering steps, resulting in a much sharper image.
 detail_floor_2tex_text	Dual Texture Plane
@@ -310,6 +311,8 @@ misc_menuwrap_help	What happens if you are at the top of the menu and press up?
 misc_menuwrap_text	Menu Wrap:
 misc_textout_help	Toggles the display of text messages (chat, status info...) on the screen. Forced on for network games.
 misc_textout_text	Text Output:
+nconfig_error_unknown	Got conf message for unknown setting \1.\n\nYOU PROBABLY SHOULD UPGRADE ARMAGETRON ADVANCED!!!\n
+nconfig_value_changed	\1 changed from \2 to \3 on server order.\n
 network_connecting_gamestate	Waiting for gamestate...\n
 network_connecting_to_server	Connecting to \1...\n
 network_custjoin_help	Lets you enter a server to connect to manually.
@@ -386,6 +389,9 @@ network_opts_pingchar_text	Ping Charity:
 network_opts_predict_help	In a network game, this extrapolates the cycles' movement. Leaving it disabled makes the graphics smoother, enabling it gives you a better image of the actual situation. I leave it disabled; the Lag-O-Meter is a good substitute for prediction. This is always disabled in server mode.
 network_opts_predict_text	Prediction:
 network_opts_text	Network Setup
+network_statistics1	Time:     \1 seconds\n
+network_statistics2	Sent:     \2 bytes in \3 packets (\4 bytes/s)\n
+network_statistics3	Received: \5 bytes in \6 packets (\7 bytes/s)\n
 network_syncing_gamestate	Received! Syncing gamestate...\n
 password_help	Password setting
 performance_tweaks_menu	Performance Tweaks

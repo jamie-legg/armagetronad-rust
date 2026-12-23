@@ -8,6 +8,6 @@ if (Test-Path $exe) {
     if ((Get-FileHash $exe).Hash -eq (Get-FileHash "$new\rcl.exe").Hash) { 'Already the newest build.'; exit 0 }
     Copy-Item $exe (Join-Path $play 'rcl-previous.exe') -Force
 }
-Copy-Item "$new\rcl.exe", "$new\README.md", "$new\COPYING" $play -Force
+Copy-Item "$new\rcl.exe", "$new\README.md", "$new\PLUGINS.md", "$new\COPYING" $play -Force
 if ((Get-FileHash $exe).Hash -ne (Get-FileHash "$new\rcl.exe").Hash) { 'The copy is not the same as the build.'; exit 1 }
 'Updated ' + $exe

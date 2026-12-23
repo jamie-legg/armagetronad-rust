@@ -8,8 +8,8 @@ pub struct Row { pub name: String, pub color: [f32; 3], pub alive: bool, pub sco
 #[derive(Clone, Default)]
 pub struct TeamRow { pub id: u16, pub name: String, pub color: [f32; 3], pub score: i32 }
 
-pub struct Console { lines: Vec<String>, top: usize, last: f64, custom: f64, bottom: f32, center: String, fade: f64, height: usize }
-impl Default for Console { fn default() -> Console { Console { lines: vec![], top: 0, last: 0.0, custom: -20.0, bottom: 1.0, center: String::new(), fade: -9.0, height: 7 } } }
+pub struct Console { lines: Vec<String>, top: usize, last: f64, custom: f64, bottom: f32, center: String, fade: f64, height: usize, same: (String, u32, u32) }
+impl Default for Console { fn default() -> Console { Console { lines: vec![], top: 0, last: 0.0, custom: -20.0, bottom: 1.0, center: String::new(), fade: -9.0, height: 7, same: ("not the last line".into(), 0, 1) } } }
 
 /// Console letters: their own pixel size in big windows, 78 columns in small ones.
 pub fn con_size(cfg: &Cfg, (w, h): (i32, i32)) -> (f32, f32) {
@@ -23,8 +23,24 @@ pub fn con_size(cfg: &Cfg, (w, h): (i32, i32)) -> (f32, f32) {
 }
 
 impl Console {
+    /// The same words over and over become one line that counts them (tConsole::Print).
     pub fn print(&mut self, s: &str, now: f64) {
-        for l in s.trim_end_matches('\n').split('\n') {
+        let s = s.strip_suffix('\n').unwrap_or(s);
+        if s == self.same.0 {
+            self.same.1 += 1;
+            let n = self.same.1;
+            if self.same.2 >= 10 && n < self.same.2 { return }
+            self.same.2 = if self.same.2 < 10 { self.same.2 + 1 } else { self.same.2 * 10 };
+            self.same.1 = 0;
+            return self.put(s, n, now);
+        }
+        let (old, n, _) = std::mem::replace(&mut self.same, (s.to_string(), 0, 1));
+        if n > 0 { self.put(&old, n, now) }
+        self.put(s, 1, now)
+    }
+    fn put(&mut self, s: &str, times: u32, now: f64) {
+        let s = &if times > 1 { format!("{s} 0xffffff{}", crate::cfg::say("console_repetition", &[&times.to_string()]).trim_end()) } else { s.to_string() };
+        for l in s.split('\n') {
             if self.lines.len() <= self.top + 1 && self.last < now { self.last = now + 2.0 }
             self.lines.push(l.to_string());
         }
@@ -57,7 +73,7 @@ impl Console {
         let mark = r.mark();
         let write = |r: &mut Renderer| {
             let mut f = mk(r);
-            for l in &self.lines[self.top..to] { if l.is_empty() { continue } r.write(&mut f, l, Codes::Use); r.write(&mut f, "0xffffff\n", Codes::Use) }
+            for l in &self.lines[self.top..to] { r.write(&mut f, l, Codes::Use); r.write(&mut f, "0xffffff\n", Codes::Use) }
             if to < self.lines.len() { r.write(&mut f, "0xffcc7f       v   v   v   v   v   v   v   v   v\n", Codes::Use) }
             f
         };

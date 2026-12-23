@@ -719,10 +719,12 @@ fn autopilot(c: &mut Client, r: &mut Rng) {
 fn nettest(addr: &str, secs: f64) {
     let mut c = match Client::connect(addr, "rust player", [15, 4, 7]) { Ok(c) => c, Err(e) => { println!("{e}"); return } };
     let (mut last, mut zig, mut rng) = (0.0, 6.0, Rng::new());
+    let mut arena = (c.world.lo, c.world.hi);
     while c.real() < secs {
         c.poll();
         if let Phase::Over(w, r) = &c.phase { println!("over: {w:?} {r}"); return }
         for s in c.out.drain(..) { match s { Say::Con(s) | Say::Chat(_, s) => println!("  > {s}"), Say::Center(s, _) => println!("  >> {s}"), Say::Page(a, b, _) => println!("  == {a}\n{b}") } }
+        if (c.world.lo, c.world.hi) != arena { arena = (c.world.lo, c.world.hi); println!("arena {:.0},{:.0}..{:.0},{:.0} at {:.2} s", arena.0.x, arena.0.y, arena.1.x, arena.1.y, c.real()) }
         autopilot(&mut c, &mut rng);
         // now and then four quick turns, faster than the turn delay allows
         if c.real() > zig { zig = c.real() + 2.0; let d = if rng.f() < 0.5 { 1 } else { -1 }; for k in [d, -d, d, -d] { c.press(k) } }

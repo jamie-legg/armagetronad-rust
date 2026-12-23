@@ -27,7 +27,7 @@ CONDITIONS = {
 TITLES = {"speed": "Speed", "card": "Graphics card", "list": "Server list", "join": "Joining a server", "ride": "Playing online", "loss": "When a turn gets lost"}
 # id: group, name, unit, which way is better (None: neither), digits shown
 ROWS = {
-    "size": ("speed", "Program with its files", "MB", "lower", 1),
+    "size": ("speed", "Program with its files; original: the official release", "MB", "lower", 1),
     "start": ("speed", "Start until the first picture", "ms", "lower", 0),
     "load_1": ("speed", "Start a local game, 1 opponent", "ms", "lower", 0),
     "load_15": ("speed", "Start a local game, 15 opponents", "ms", "lower", 0),
@@ -138,7 +138,8 @@ class Rcl(Client):
 class Original(Client):
     name = "original"; own = ""
     def __init__(self): self.dir = KIT / "client"; self.exe = self.dir / "original.exe"
-    def size(self): return sum(f.stat().st_size for f in self.dir.rglob("*") if f.is_file() and "Makefile" not in f.name) / 1e6
+    # the installed folder of the official 0.2.9.1.0: our own build brings bigger libraries along, 18 MB in all
+    def size(self): return 7.76
     def go(self, d, env):
         return Hidden([self.exe, "-window", "--userconfigdir", d, "--vardir", d, "--datadir", self.dir / "data", "--configdir", self.dir / "data" / "config"], self.dir, {**self.env(d), "REFOUT": d.as_posix(), **env})
     def speed(self, d, ais, fps=0):

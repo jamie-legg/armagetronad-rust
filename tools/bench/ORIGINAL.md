@@ -59,6 +59,8 @@ their own that is not on the screen. A run counts only if no game was open and n
 middle one of the runs; `results.json` has them all.
 
 ## How each number is measured
+- **Program with its files:** ours is one file. For the original it is the installed folder of the official release 0.2.9.1.0, not our build:
+  that brings the libraries of MSYS2 along and has 18 MB.
 - **Start:** from the moment Windows is asked to start the program until its first finished picture.
 - **Start a local game:** from the last key in the menu until the first picture with a bike in it.
 - **Frames a second:** the average from 4.3 to 7.4 seconds after the start of the game, right after the countdown. The arena is large

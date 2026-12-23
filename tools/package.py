@@ -68,7 +68,7 @@ def main():
     src.mkdir(parents=True)
     tar = subprocess.check_output(["git", "-c", "core.autocrlf=false", "archive", commit], cwd=ROOT)
     with tarfile.open(fileobj=io.BytesIO(tar)) as t:
-        t.extractall(src, filter="data")
+        t.extractall(src)  # our own archive
     for f in NOT_SOURCE:
         (src / f).unlink(missing_ok=True)
     files = sorted(p for p in src.rglob("*") if p.is_file())

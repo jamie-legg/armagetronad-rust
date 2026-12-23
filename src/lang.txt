@@ -651,3 +651,11 @@ plugins_use_help	Switched on in a round, it starts with the next one.
 plugins_waits	waits
 plugins_wanted	This server asks for the plugin \1 \2. You find it in the main menu under Plugins.\n
 plugins_wrong	does not work
+team_name_blue	Team blue
+team_name_gold	Team gold
+team_name_red	Team red
+team_name_green	Team green
+team_name_violet	Team violet
+team_name_ugly	Team ugly
+team_name_white	Team white
+team_name_black	Team black

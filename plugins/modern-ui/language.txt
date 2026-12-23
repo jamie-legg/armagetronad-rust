@@ -145,3 +145,5 @@ game_settings_menu_text	practice settings
 sound_menu_text	sound
 mui_map	map
 mui_map_help	show the small map of the arena.
+plugins_no_preset	default
+plugins_preset_help	changes the settings that come with the preset. default puts yours back.

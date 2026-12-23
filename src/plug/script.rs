@@ -37,8 +37,9 @@ pub struct Host { pub info: Info, pub files: Rc<Files>, pub at: At, pub snap: Rc
 
 #[derive(Clone, Copy, PartialEq)]
 #[repr(i32)]
-enum F { Log, Has, Encode, Decode, Width, Height, Text, TextWidth, Rect, Line, Image, Time, Me, Players, Fps, Get, Set, MText, MButton, MPage, MToggle, MNumber, MChoice, MInput, MKey, Refresh, Play, WGet, WPost, WOpen, Address, Ticket, Join, Cycles, Replace, Fastest, Shows, Scores, Clock }
-const API_LIST: [(&str, &str, F, &str); 39] = [
+enum F { Log, Has, Encode, Decode, Width, Height, Text, TextWidth, Rect, Line, Image, Time, Me, Players, Fps, Get, Set, MText, MButton, MPage, MToggle, MNumber, MChoice, MInput, MKey, Refresh, Play, WGet, WPost, WOpen, Address, Ticket, Join, Cycles, Replace, Fastest, Shows, Scores, Clock, Ink }
+const API_LIST: [(&str, &str, F, &str); 40] = [
+    ("draw", "ink", F::Ink, "hud"),
     ("draw", "replace", F::Replace, "hud"), ("game", "fastest", F::Fastest, "game"), ("game", "shows", F::Shows, "game"), ("game", "scores", F::Scores, "game"), ("game", "clock", F::Clock, "game"),
     ("", "log", F::Log, ""), ("plugin", "has", F::Has, ""), ("json", "encode", F::Encode, ""), ("json", "decode", F::Decode, ""),
     ("draw", "width", F::Width, "hud"), ("draw", "height", F::Height, "hud"), ("draw", "text", F::Text, "hud"), ("draw", "text_width", F::TextWidth, "hud"), ("draw", "rect", F::Rect, "hud"), ("draw", "line", F::Line, "hud"), ("draw", "image", F::Image, "hud"),
@@ -171,6 +172,7 @@ impl Host {
             F::Replace => { let s = a.line(0, 20)?; if s != "hud" && s != "scores" { return Err("only \"hud\" and \"scores\" can be replaced".into()) } if a.kind(1) == 1 && a.0[1].n == 0.0 { self.replaces.remove(&s); } else { self.replaces.insert(s); } }
             F::Fastest => if snap.fastest.0 > 0.0 { o.op(b'{').field("name", |o| o.str(&snap.fastest.1)).field("speed", |o| o.num(snap.fastest.0)); }
             F::Shows => { let s = a.line(0, 20)?.to_uppercase(); o.bool(snap.shows.contains(&&*s)); }
+            F::Ink => { o.bool(INK.load(std::sync::atomic::Ordering::Relaxed)); }
             F::Scores => { o.bool(snap.scores); }
             F::Clock => { let (h, m) = crate::win::clock(); o.op(b'{').field("hour", |o| o.num(h as f64)).field("minute", |o| o.num(m as f64)); }
             F::Fps => { o.num(snap.fps as f64); }
@@ -234,6 +236,8 @@ extern "C" fn rcl_api(id: c_int, args: *const Val, n: c_int, out: *mut *const u8
     })
 }
 
+/// The arena is a pale one: what is written on it has to be dark.
+pub static INK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub enum Arg<'a> { Bool(bool), Num(f64), Str(&'a str), Bytes(&'a [u8]) }
 #[derive(PartialEq, Debug)]
 pub enum Got { Nothing, Bool(bool), Str(String) }

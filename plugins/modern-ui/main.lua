@@ -1,12 +1,13 @@
 -- Modern UI: the in-game display, the scoreboard and the pages of its own.
 -- Places and sizes are the fractions of the screen, x and y from -1 to 1, heights of 2.
 local WHITE, MUTED, DARK = "#E6EDFA", "#ABBACF", "#26303F"
+local PEN = WHITE
 local kills, deaths = {}, {}
 
 local function X(x) return (x + 1) * draw.width() / 2 end
 local function Y(y) return (1 - y) * 540 end
 local function text(x, y, h, s, side, colour, alpha)
-  draw.text(X(x), Y(y) - h * 300, tostring(s), h * 600, colour or WHITE, alpha or 1, side or "left")
+  draw.text(X(x), Y(y) - h * 300, tostring(s), h * 600, colour or PEN, alpha or 1, side or "left")
 end
 local function rect(x1, y1, x2, y2, colour, alpha)
   draw.rect(X(x1), Y(y2), X(x2) - X(x1), Y(y1) - Y(y2), colour, alpha or 1)
@@ -41,32 +42,32 @@ local function display(me)
   local net = {}
   if game.shows("ping") then net[1] = math.floor(me.ping) .. " ms" end
   if game.shows("fps") then net[#net + 1] = game.fps() .. " fps" end
-  text(-.90, base, .028, table.concat(net, "  /  "))
+  text(-.90, base, .034, table.concat(net, "  /  "))
   local k = settings.get("size", 1)
   local w, y = .18 * k, base + .043 * k
   local at = .02 - w - .04
   if game.shows("rubber") then
     local left, most = me.rubber and 1 - me.rubber or 0, me.rubber_max or 0
     bar(at, y, w, .008 * k, left, .28, .82, .52)
-    text(at, base, .028 * k, "rubber")
+    text(at, base, .034 * k, "rubber")
     if settings.get("values", false) then text(at + w, y + .034 * k, .030 * k, two(left * most) .. " / " .. two(most), "right") end
   end
   at = at + w + .08
   if game.shows("brake") then
     bar(at, y, w, .008 * k, me.brakes or 0, .42, .57, 1)
-    text(at, base, .028 * k, "brake")
+    text(at, base, .034 * k, "brake")
     if settings.get("values", false) then text(at + w, y + .034 * k, .030 * k, two(me.brakes or 0) .. " / 1", "right") end
   end
   if game.shows("score") then
     for i, v in ipairs { { me.score, "score" }, { kills[me.name] or 0, "kills" }, { deaths[me.name] or 0, "deaths" } } do
       local x = .91 - (4 - i) * .12
       text(x, value, .049, v[1])
-      text(x, base, .028, v[2])
+      text(x, base, .034, v[2])
     end
   end
   if game.shows("fastest") then
     local f = game.fastest()
-    if f then text(.55, -.693, .027, cut("fastest: " .. f.name .. "  " .. math.floor(f.speed) .. " m/s", .027, .40)) end
+    if f then text(.55, -.693, .034, cut("fastest: " .. f.name .. "  " .. math.floor(f.speed) .. " m/s", .034, .40)) end
   end
   if game.shows("alive") then
     local friends, enemies, team = 0, 0, nil
@@ -75,7 +76,7 @@ local function display(me)
     for _, p in ipairs(all) do if p.alive then
       if p.own or team ~= "" and p.team == team then friends = friends + 1 else enemies = enemies + 1 end
     end end
-    text(.55, -.745, .027, "enemies: " .. enemies .. "  friends: " .. friends)
+    text(.55, -.750, .034, "enemies: " .. enemies .. "  friends: " .. friends)
   end
 end
 
@@ -84,16 +85,16 @@ local function corner()
     local c = game.clock()
     local s = game.shows("time_24") and string.format("%02d:%02d", c.hour, c.minute)
       or string.format("%d:%02d %s", (c.hour + 11) % 12 + 1, c.minute, c.hour >= 12 and "pm" or "am")
-    text(.93, .93, .030, s, "right")
+    text(.93, .93, .034, s, "right")
   end
-  if settings.get("hint", true) then text(.93, .875, .030, "esc / menu", "right") end
+  if settings.get("hint", true) then text(.93, .870, .034, "esc / menu", "right") end
 end
 
 local function scoreboard()
   local all, teams, order = game.players(), {}, {}
   table.sort(all, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.name < b.name end)
   for _, p in ipairs(all) do if p.team ~= "" then
-    if not teams[p.team] then teams[p.team] = { name = p.team, score = 0, colour = p.colour }; order[#order + 1] = teams[p.team] end
+    if not teams[p.team] then teams[p.team] = { name = p.team, score = 0, colour = p.team == p.name and p.colour or WHITE }; order[#order + 1] = teams[p.team] end
     teams[p.team].score = teams[p.team].score + p.score
   end end
   table.sort(order, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.name < b.name end)
@@ -104,35 +105,35 @@ local function scoreboard()
   local low = .46 - math.max(rh * rows, th * #order) - .10
   local l = -.84 * a
   rect(l - .05 * a, low - .02, .90 * a, .83, "#030508", .90)
-  text(l, .76, .060, "scoreboard")
-  text(l, .693, .027, "this match", "left", MUTED)
+  text(l, .76, .066, "scoreboard")
+  text(l, .685, .034, "this match", "left", MUTED)
   local cols = { -.84, -.30, .04, .19, .34, .51, .69 }
   if #order > 0 then
     cols = { -.33, .025, .25, .37, .49, .62, .75 }
-    text(l, .55, .028, "teams", "left", MUTED)
-    text(-.415 * a, .55, .028, "score", "right", MUTED)
+    text(l, .55, .036, "teams", "left", MUTED)
+    text(-.415 * a, .55, .036, "score", "right", MUTED)
     rect(-.385 * a, low + .10, -.384 * a, .58, "#546678", .25)
     for i, t in ipairs(order) do
-      local y, h = .46 - (i - 1) * th, math.min(.035, th * .65)
+      local y, h = .46 - (i - 1) * th, math.min(.042, th * .65)
       rect(l - .012 * a, y - .012, l - .006 * a, y + .012, t.colour)
       text(l, y, h, cut(t.name, h, .32 * a), "left", t.colour)
       text(-.415 * a, y, h, t.score, "right", t.colour)
     end
   end
-  for i, n in ipairs { "rider", "team", "kills", "deaths", "score", "ping", "state" } do text(cols[i] * a, .55, .028, n, "left", MUTED) end
+  for i, n in ipairs { "rider", "team", "kills", "deaths", "score", "ping", "state" } do text(cols[i] * a, .55, .036, n, "left", MUTED) end
   for i = 1, rows do
     local p, y, x = all[i], .46 - (i - 1) * rh, cols[1] * a
     if p.own then rect(x - .025 * a, y - .030, x - .020 * a, y + .030, "#82ADCC") end
     rect(x - .012 * a, y - .010, x - .006 * a, y + .010, p.colour)
-    text(x, y, .037, cut(p.name, .037, (#order > 0 and .31 or .49) * a), "left", p.colour)
-    text(cols[2] * a, y, .030, p.team ~= "" and cut(p.team, .030, .19 * a) or "-", "left", p.colour)
-    text(cols[3] * a, y, .037, kills[p.name] or 0)
-    text(cols[4] * a, y, .037, deaths[p.name] or 0)
-    text(cols[5] * a, y, .037, p.score)
-    text(cols[6] * a, y, .032, math.floor(p.ping), "left", MUTED)
-    text(cols[7] * a, y, .029, p.alive and "riding" or "out", "left", MUTED)
+    text(x, y, .042, cut(p.name, .042, (#order > 0 and .31 or .49) * a), "left", p.colour)
+    text(cols[2] * a, y, .038, p.team ~= "" and cut(p.team, .038, .19 * a) or "-", "left", teams[p.team] and teams[p.team].colour)
+    text(cols[3] * a, y, .042, kills[p.name] or 0)
+    text(cols[4] * a, y, .042, deaths[p.name] or 0)
+    text(cols[5] * a, y, .042, p.score)
+    text(cols[6] * a, y, .038, math.floor(p.ping), "left", MUTED)
+    text(cols[7] * a, y, .036, p.alive and "riding" or "out", "left", MUTED)
   end
-  text(l, low + .04, .026, #all .. " riders  /  ping in ms", "left", MUTED)
+  text(l, low + .04, .034, #all .. " riders  /  ping in ms", "left", MUTED)
 end
 
 function on_load() on_settings() end
@@ -141,7 +142,9 @@ function on_settings()
   draw.replace("scores", true)
 end
 function on_frame_hud()
+  PEN = WHITE
   if game.scores() then return scoreboard() end
+  if draw.ink() then PEN = "#1C2430" end
   local me = game.me()
   if settings.get("original", false) or not me then return end
   if game.shows("hud") then display(me) corner() end

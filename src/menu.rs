@@ -96,7 +96,7 @@ impl Menu {
             "play" if game => m.title = t("game_menu_ingame_text"),
             "keys_player" => keys(&mut m, binds::PLAYER),
             // every key on one page
-            "keys_all" => for l in [binds::CAMERA, binds::GLOBAL, binds::PLAYER] { let n = m.items.len(); keys(&mut m, l); if n > 0 { m.items[n].gap = true } },
+            "keys_all" => { keys(&mut m, binds::PLAYER); let chat = m.items.split_off(m.items.len() - 26); for l in [binds::CAMERA, binds::GLOBAL] { let n = m.items.len(); keys(&mut m, l); m.items[n].gap = true } let n = m.items.len(); m.items.extend(chat); m.items[n].gap = true },
             "keys_camera" => keys(&mut m, binds::CAMERA),
             "keys_global" => keys(&mut m, binds::GLOBAL),
             "chat" => for i in 1..=25 { m.add(Kind::Text(format!("INSTANT_CHAT_STRING_1_{i}"), 79, false), say("player_chat_chat", &[&i.to_string()]), t("player_chat_chat_help")) },
@@ -120,7 +120,7 @@ impl Menu {
             },
         }
         let e = (Kind::Exit, t("menuitem_exit_text"), t("menuitem_exit_help"));
-        if out {} else if id.starts_with("keys_") { m.items.insert(0, Item { kind: e.0, text: e.1, help: e.2, gap: false }) } else { m.add(e.0, e.1, e.2) }
+        if out {} else if id.starts_with("keys_") && id != "keys_all" { m.items.insert(0, Item { kind: e.0, text: e.1, help: e.2, gap: false }) } else { m.add(e.0, e.1, e.2) }
         m
     }
     /// The one-line menu the original opens for chat ("Say:") and for the console ("Con:").
@@ -367,8 +367,8 @@ impl Ui {
         let it = &m.items[m.sel];
         let mut help = it.help.clone();
         if let Kind::Pick(k, v) = &it.kind { if let Some(i) = pick(cfg, k, v) { help = format!("{help}\n{}", v[i].2) } }
-        let mut f = Field::new(r.size, -0.95, bot - 0.04, CW * asp, CH).color(d.help, 1.0);
-        if left { f = Field::new(r.size, edge, bot - 0.04, CW * asp * 0.62, CH * 0.62).color(d.help, 1.0); f.width = ((end - 0.03 * one - edge) / f.cw) as i32 } else {
+        let mut f = Field::new(r.size, -0.95, bot - 0.04, CW * asp, CH).color(d.help, 1.0); let k = if crate::text::proportional_on() { 0.8 } else { 0.62 };
+        if left { f = Field::new(r.size, edge, bot - 0.04, CW * asp * k, CH * k).color(d.help, 1.0); f.width = ((end - 0.03 * one - edge) / f.cw) as i32 } else {
         f.width = (if matches!(it.kind, Kind::Color(_)) { 1.7 } else { 1.9 } / f.cw) as i32 }
         if left { help = low(&help) }
         r.write(&mut f.own(r.size), &help, Codes::Use);
@@ -439,7 +439,7 @@ mod tests {
         let cfg = Cfg::new();
         for (g, n) in [(false, 2), (true, 2)] { let m = Menu::build("main", &cfg, g, false); let k: Vec<bool> = m.items.iter().filter(|i| !matches!(&i.kind, Kind::Do(a) if a == "plugins")).map(|i| i.gap).collect(); assert_eq!((k.len(), k.last()), (n, Some(&true)), "{g}"); }
         let m = Menu::build("keys_all", &cfg, false, false);
-        assert_eq!((m.items.iter().filter(|i| matches!(i.kind, Kind::Exit)).count(), m.items.iter().filter(|i| i.gap).count()), (1, 3));
+        assert_eq!((m.items.iter().filter(|i| matches!(i.kind, Kind::Exit)).count(), m.items.iter().filter(|i| i.gap).count()), (1, 3)); assert!(matches!(&m.items[1].kind, Kind::Key(k) if k.contains("TURN")), "the driving keys come first");
         let (mut u, mut c) = (Ui::default(), Cfg::new());
         u.enter("sound", &c); u.rail = (0.0, 1.0);
         assert_eq!(u.slide(0.252, &mut c), Out::Set("CAMERA_CUSTOM_RISE".into())); assert_eq!(c.f("CAMERA_CUSTOM_RISE"), 25.0);

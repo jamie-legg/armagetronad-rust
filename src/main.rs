@@ -659,7 +659,7 @@ impl App {
         let c = &self.cfg;
         r.ink = false;
         // over a plugin's pale ground what has no band behind it is written dark
-        let ink = r.arena.as_ref().is_some_and(|a| a.ink);
+        let ink = r.arena.as_ref().is_some_and(|a| a.ink); plug::script::INK.store(ink, std::sync::atomic::Ordering::Relaxed);
         r.filters([0, 1, 2, 3].map(|i| c.i(&format!("TEXTURE_MODE_{i}"))));
         let clock = self.clock;
         let mut m = [0.0; 16];

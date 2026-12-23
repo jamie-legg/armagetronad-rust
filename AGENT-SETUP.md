@@ -53,7 +53,7 @@ PRINTSCREEN SCROLLLOCK NUMLOCK BACKSLASH NONUSBACKSLASH APPLICATION`, the charac
 127 delete, 256 to 265 keypad 0 to 9, 266 keypad period, 267 divide, 268 multiply, 269 minus, 270 plus, 271 keypad enter,
 273 up, 274 down, 275 right, 276 left, 277 insert, 278 home, 279 end, 280 page up, 281 page down, 282 to 293 F1 to F12,
 294 F13, 303 right shift, 304 left shift, 305 right ctrl, 306 left ctrl, 307 right alt, 308 left alt, 316 print screen, 319 application (menu key),
-323 to 327 mouse 1 to 5. In Retrocycles the numbers may mean something else: ask the person to check each key.
+330 to 334 mouse 1 to 5 (4 and 5 are the wheel), 324 to 329 are mouse and wheel movement: leave them out. In Retrocycles the numbers may mean something else: ask the person to check each key.
 Those codes are characters, not places: on a keyboard that is not US, ask too. Lines that end in 2, 3 or 4 are for other
 players at the same screen; leave them out.
 

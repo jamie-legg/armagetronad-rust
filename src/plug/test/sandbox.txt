@@ -1,0 +1,33 @@
+plain script runs	none	-	local t = {} for i = 1, 1000 do t[i] = i end table.sort(t, function(a, b) return a > b end) assert(t[1] == 1000)
+own error	error	boom	error('boom')
+syntax error	error	unexpected symbol	x = = 1
+endless loop	time	-	while true do end
+endless loop in pcall	time	-	while true do pcall(function() while true do end end) end
+nested pcalls	time	-	local function f() pcall(f) while true do end end while true do f() end
+endless loop in a to-be-closed variable	time	-	local mt = { __close = function() while true do end end } local function f() local x <close> = setmetatable({}, mt) while true do end end while true do pcall(f) end
+endless loop in a metamethod	time	-	local t = setmetatable({}, { __index = function(t, k) return t[k + 1] end }) while true do pcall(function() return t[1] end) end
+endless recursion by tail call	time	-	local function f() return f() end f()
+slow pattern	time	-	local s = ('a'):rep(3000) s:find(('.-'):rep(20) .. 'b')
+slow pattern in pcall	time	-	local s = ('a'):rep(3000) while true do pcall(string.find, s, ('.-'):rep(20) .. 'b') end
+slow plain find	time	-	local s = ('a'):rep(4000000) s:find(('a'):rep(2000000) .. 'b', 1, true)
+rep of nothing	time	-	(''):rep(1 << 60, '')
+table.move without end	time	-	table.move({}, 1, 1 << 60, 2)
+table.insert with a false length	time	-	table.insert(setmetatable({}, { __len = function() return 1 << 60 end }), 1, 1)
+table.remove with a false length	time	-	table.remove(setmetatable({}, { __len = function() return 1 << 60 end }), 1)
+large sort	time	-	local t = {} for i = 1, 200000 do t[i] = (i * 7919) % 200003 end while true do table.sort(t) table.sort(t, function(a, b) return a > b end) end
+large strings copied	time	-	local s = ('a'):rep(8000000) while true do local r = s:reverse() end
+large strings compared	time	-	local a, b = ('a'):rep(8000000), ('a'):rep(8000000) while true do local r = a == b end
+table without end	memory	-	local t = {} for i = 1, 1e9 do t[i] = {} end
+string doubled	memory	-	local s = 'a' while true do s = s .. s end
+one huge string	memory	-	(''):rep(1 << 30, 'a')
+huge string in pcall	memory	-	while true do pcall(string.rep, 'a', 1 << 30) end
+garbage alone is collected	none	-	for i = 1, 60 do local s = ('a'):rep(1000000 + i) end
+file read	error	'io'	io.open('C:/Windows/win.ini')
+file read by loadfile	error	'loadfile'	loadfile('C:/Windows/win.ini')
+file read by dofile	error	'dofile'	dofile('C:/Windows/win.ini')
+nothing dangerous is there	none	-	for _, k in ipairs{ 'io', 'os', 'debug', 'package', 'require', 'load', 'loadfile', 'dofile', 'loadstring', 'collectgarbage', 'coroutine', 'print', 'warn', 'xpcall' } do assert(_G[k] == nil, k) end assert(string.dump == nil) assert(('').dump == nil)
+what is there, exactly	none	-	local n = 0 for k in pairs(_G) do n = n + 1 end assert(n == 23, 'there are ' .. n)
+__gc refused	error	__gc	setmetatable({}, { __gc = function() while true do end end })
+__mode refused	error	__mode	setmetatable({}, { __mode = 'k' })
+compiled code refused	error	-	\x1bLua
+deep recursion	time	-	local function f() return 1 + f() end f()

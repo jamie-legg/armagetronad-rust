@@ -17,6 +17,16 @@ static VOICES: Mutex<Vec<Voice>> = Mutex::new(vec![]);
 fn samples(k: Kind) -> &'static [u8] { let b = if k == Kind::Engine { CYCLE } else { BANG }; &b[44..] }
 fn rate(k: Kind) -> f64 { if k == Kind::Engine { 22050.0 } else { 11025.0 } }
 
+/// Plugins' sounds: in place of the engine, the turn, the spark and the explosion, and those they play themselves.
+type Sound = (Vec<f32>, f64);
+static SKIN: Mutex<[Option<Sound>; 4]> = Mutex::new([None, None, None, None]);
+struct Extra { s: std::sync::Arc<Sound>, at: f64, loud: f32 }
+static EXTRA: Mutex<Vec<Extra>> = Mutex::new(vec![]);
+pub fn skin(i: usize, s: Option<Sound>) { if let Ok(mut k) = SKIN.lock() { k[i] = s.filter(|s| !s.0.is_empty()) } }
+pub fn play(s: Sound, loud: f64) { if let Ok(mut e) = EXTRA.lock() { if e.len() < 16 && !s.0.is_empty() { e.push(Extra { s: s.into(), at: 0.0, loud: loud as f32 }) } } }
+/// The sound at a place between two samples.
+fn between(s: &[f32], at: f64) -> f32 { let (i, f) = (at as usize, at.fract() as f32); let a = s.get(i).copied().unwrap_or(0.0); a + (s.get(i + 1).copied().unwrap_or(0.0) - a) * f }
+
 /// Sets a voice's pitch and ears; it starts when it is not there yet.
 pub fn set(kind: Kind, key: u32, speed: f64, l: f64, r: f64) {
     let Ok(mut v) = VOICES.lock() else { return };
@@ -36,11 +46,21 @@ pub fn silence() { if let Ok(mut v) = VOICES.lock() { v.clear() } }
 
 fn fill(b: &mut [i16]) {
     let mut m = vec![0f32; b.len()];
-    if let Ok(mut v) = VOICES.lock() {
+    if let (Ok(mut v), Ok(skin)) = (VOICES.lock(), SKIN.lock()) {
         v.sort_by(|a, b| (b.l + b.r).total_cmp(&(a.l + a.r)));
         let most = MOST.load(std::sync::atomic::Ordering::Relaxed);
         for (i, x) in v.iter_mut().enumerate() {
             if i >= most { x.l = 0.0; x.r = 0.0 }
+            if let Some((s, hz)) = &skin[x.kind as usize] {
+                let step = x.speed / match x.kind { Kind::Turn => 5.0, Kind::Spark => 4.0, _ => 1.0 } * hz / RATE;
+                for o in m.chunks_mut(2) {
+                    if x.at as usize >= s.len() { if x.kind == Kind::Engine { x.at %= s.len() as f64 } else { break } }
+                    let q = between(s, x.at) * 32768.0;
+                    o[0] += q * x.l; o[1] += q * x.r;
+                    x.at += step;
+                }
+                continue;
+            }
             let (s, step) = (samples(x.kind), x.speed * rate(x.kind) / RATE);
             for o in m.chunks_mut(2) {
                 if x.at as usize >= s.len() { if x.kind == Kind::Engine { x.at %= s.len() as f64 } else { break } }
@@ -49,7 +69,11 @@ fn fill(b: &mut [i16]) {
                 x.at += step;
             }
         }
-        v.retain(|x| x.kind == Kind::Engine || (x.at as usize) < samples(x.kind).len());
+        v.retain(|x| x.kind == Kind::Engine || (x.at as usize) < skin[x.kind as usize].as_ref().map_or(samples(x.kind).len(), |s| s.0.len()));
+    }
+    if let Ok(mut e) = EXTRA.lock() {
+        for x in e.iter_mut() { for o in m.chunks_mut(2) { let q = between(&x.s.0, x.at) * 32768.0 * x.loud * 0.5; o[0] += q; o[1] += q; x.at += x.s.1 / RATE } }
+        e.retain(|x| (x.at as usize) < x.s.0.len());
     }
     for (o, x) in b.iter_mut().zip(m) { *o = x.clamp(-32000.0, 32000.0) as i16 }
 }

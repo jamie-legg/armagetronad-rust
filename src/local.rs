@@ -45,7 +45,7 @@ const AI_RGB: [[f32; 3]; 13] = [[1., 0.2, 0.2], [0.2, 1., 0.2], [0.2, 0.2, 1.], 
 const TEAM_RGB: [([u16; 3], &str); 8] = [([4, 8, 15], "blue"), ([15, 13, 0], "gold"), ([15, 1, 1], "red"), ([0, 15, 4], "green"), ([15, 4, 15], "violet"), ([4, 15, 15], "ugly"), ([15, 15, 15], "white"), ([7, 7, 7], "black")];
 
 /// Something the game wants to tell: a console line, or big words in the middle.
-pub enum Say { Con(String), Center(String, f64), Page(String, String, f64) }
+pub enum Say { Con(String), Chat(String, String), Center(String, f64), Page(String, String, f64) }
 pub struct Rider { pub name: String, pub color: [u16; 3], pub score: i32, pub team: u16, pub ai: bool, iq: usize }
 pub struct Side { pub id: u16, pub name: String, pub color: [u16; 3], pub score: i32 }
 pub struct Local {
@@ -271,7 +271,7 @@ mod tests {
         let mut g = cfg(); g.set("SP_LIMIT_ROUNDS", "2");
         let mut l = Local::new(&mut g, "");
         let mut all = String::new();
-        for _ in 0..60 * 600 { l.tick(1.0 / 60.0, true, &mut g); for s in l.out.drain(..) { match s { Say::Con(s) | Say::Center(s, _) => { all += &crate::text::plain(&s); all.push('\n') } Say::Page(..) => {} } } if l.games > 3 { break } }
+        for _ in 0..60 * 600 { l.tick(1.0 / 60.0, true, &mut g); for s in l.out.drain(..) { match s { Say::Con(s) | Say::Chat(_, s) | Say::Center(s, _) => { all += &crate::text::plain(&s); all.push('\n') } Say::Page(..) => {} } } if l.games > 3 { break } }
         for s in ["Word entered the game.", "Go (round 1 of 2)!", "Go (round 2 of 2)!", "Match Winner: ", "Overall Winner: "] { if s.starts_with("Word") { continue } assert!(all.contains(s), "missing {s} in\n{all}") }
         assert_eq!(all.matches("Go (round 1 of 2)!").count(), 2, "{all}");
     }

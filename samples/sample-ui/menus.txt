@@ -1,0 +1,11 @@
+# Replaces the main menu by a short one. Menus this file does not name stay as they are.
+= main main_menu_text
+! start game_menu_start_text game_menu_start_help !game
+> network network_menu_help !game
+! team team_menu_title team_menu_help local
+! team team_menu_title team_menu_help net
+> players player_mainmenu_help
+> system system_settings_menu_help
+! plug:sample-ui my_page my_page_help
+! leave game_menu_exit_text game_menu_exit_help local
+! leave game_menu_disconnect_text game_menu_disconnect_help net

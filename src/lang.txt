@@ -590,3 +590,30 @@ voting_menu_text	Vote
 walls_length_help	Length of the cycle walls in meters; negative values will make the walls infinite.
 window_size_help	Selects the window size. Changes will be be applied the next time you start \g or when you select "Apply Changes" below.
 window_size_text	Window Size:
+plugins	Plugins
+plugins_help	Add to the game, or change how it looks and sounds.
+plugins_again	Load Again
+plugins_again_help	Reads the plugins folder again, for those who make plugins.
+plugins_busy	Asking for the list
+plugins_find	Find More
+plugins_find_help	Shows the shared list of plugins.
+plugins_have	installed
+plugins_key_help	Press enter and then a key for this.
+plugins_newer	newer version
+plugins_no_preset	None
+plugins_none	There is nothing on the list yet.
+plugins_off	off
+plugins_on	on
+plugins_page	Open Its Page
+plugins_page_help	What this plugin shows and lets you set.
+plugins_preset	Preset:
+plugins_preset_help	Changes the settings and keys that come with the preset. None puts yours back.
+plugins_remove	Remove
+plugins_remove_help	Deletes the plugin and its settings.
+plugins_reviewed	reviewed
+plugins_unreviewed	not reviewed
+plugins_use	Use This Plugin:
+plugins_use_help	Switched on in a round, it starts with the next one.
+plugins_waits	waits
+plugins_wanted	This server asks for the plugin \1 \2. You find it in the main menu under Plugins.\n
+plugins_wrong	does not work

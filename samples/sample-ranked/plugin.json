@@ -1,0 +1,11 @@
+{
+  "id": "sample-ranked",
+  "name": "Sample: Ranked",
+  "version": "1.0.0",
+  "api": 2,
+  "author": "RCL",
+  "licence": "CC0-1.0",
+  "summary": "A leaderboard and a queue, from a small site on this PC.",
+  "permissions": ["menu", "settings", "hud", "web", "join", "server"],
+  "hosts": ["localhost:8090"]
+}

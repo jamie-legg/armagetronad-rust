@@ -4,8 +4,9 @@ use crate::win::{wide, GetProcAddress, H};
 #[repr(C)] struct Data { w: u32, h: u32, stride: i32, format: i32, px: *const u8, res: usize }
 macro_rules! f { ($m:expr, $n:literal, ($($t:ty),* $(,)?)) => { std::mem::transmute::<H, unsafe extern "system" fn($($t),*) -> isize>({ let p = GetProcAddress($m, concat!($n, "\0").as_ptr()); if p.is_null() { return None } p }) } }
 
+pub type Picture = (i32, i32, Vec<u8>);
 /// Width, height and BGRA pixels, top row first.
-pub fn decode(b: &[u8]) -> Option<(i32, i32, Vec<u8>)> {
+pub fn decode(b: &[u8]) -> Option<Picture> {
     unsafe {
         let g = LoadLibraryW(wide("gdiplus.dll").as_ptr());
         let s = LoadLibraryW(wide("shlwapi.dll").as_ptr());

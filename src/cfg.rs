@@ -13,7 +13,7 @@ fn line(l: &str) -> Option<(&str, String)> {
     Some((k, v.trim().replace("\\ ", " ").replace("\\\\", "\\")))
 }
 /// Names that hold text of their own and are kept although they have no default.
-fn open_name(k: &str) -> bool { ["INSTANT_CHAT_STRING_1_", "FRIEND_", "BOOKMARK_"].iter().any(|p| k.starts_with(p)) }
+fn open_name(k: &str) -> bool { ["INSTANT_CHAT_STRING_1_", "FRIEND_", "BOOKMARK_", "RCL_PLUGIN"].iter().any(|p| k.starts_with(p)) }
 
 /// The number a text starts with, as the original reads it: "20!" is 20.
 fn number(s: &str) -> f64 {
@@ -95,9 +95,12 @@ impl Cfg {
 }
 
 thread_local! { static WORDS: HashMap<&'static str, &'static str> = include_str!("lang.txt").lines().filter_map(|l| l.split_once('\t')).collect(); }
+thread_local! { static OTHER: std::cell::RefCell<HashMap<String, String>> = std::cell::RefCell::default(); }
+/// Texts of plugins, in place of the original's.
+pub fn speak(w: Vec<(String, String)>) { OTHER.with(|o| *o.borrow_mut() = w.into_iter().collect()) }
 /// The original's text for a key, with its parameters \1 to \3 filled in.
 pub fn say(k: &str, p: &[&str]) -> String {
-    let mut s = WORDS.with(|w| w.get(k).map_or_else(|| k.to_string(), |s| s.to_string())).replace("\\n", "\n").replace("\\g", "Armagetron Advanced");
+    let mut s = OTHER.with(|o| o.borrow().get(k).cloned()).unwrap_or_else(|| WORDS.with(|w| w.get(k).map_or_else(|| k.to_string(), |s| s.to_string()))).replace("\\n", "\n").replace("\\g", "Armagetron Advanced");
     for (i, p) in p.iter().enumerate() { s = s.replace(&format!("\\{}", i + 1), p) }
     s
 }

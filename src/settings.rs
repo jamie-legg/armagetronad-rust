@@ -104,6 +104,9 @@ settings! {
     axes I i32 = 4, "ARENA_AXES";
     map_file S String = "Anonymous/polygon/regular/square-1.0.1.aamap.xml", "MAP_FILE";
     map_uri S String = "", "MAP_URI";
+    plugins I i32 = 2, "RCL_PLUGINS_LEVEL";
+    plugins_wanted S String = "", "RCL_PLUGINS_WANTED";
+    plugins_ticket S String = "", "RCL_PLUGINS_TICKET";
     repo S String = "http://resource.armagetronad.net/resource/", "RESOURCE_REPOSITORY_SERVER";
 }
 impl Settings {

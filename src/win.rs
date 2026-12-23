@@ -61,11 +61,14 @@ pub type H = *mut c_void;
 }
 pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
-pub enum In { Key(u32, u16, bool), Char(char), Close, Blur }
+pub enum In { Key(u32, u16, bool), Char(char), Close, Blur, /// the mouse, from the bottom at -1 to the top at 1; only while a plugin wants it in the menus
+    Mouse(f32) }
 use std::cell::RefCell;
 thread_local! { static SHIFT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 pub fn shift() -> bool { SHIFT.with(|s| s.get()) }
 thread_local! { pub static INPUT: RefCell<Vec<In>> = const { RefCell::new(vec![]) }; }
+/// Does anybody want to know where the mouse is?
+pub static MOUSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 extern "system" fn proc_(h: H, m: u32, w: usize, l: isize) -> isize {
     let push = |i| INPUT.with(|q| q.borrow_mut().push(i));
     let code = (l >> 16 & 0x1ff) as u16; // where the key sits, whatever its letter
@@ -78,6 +81,10 @@ extern "system" fn proc_(h: H, m: u32, w: usize, l: isize) -> isize {
         0x100 | 0x104 => { if l & (1 << 30) == 0 { push(In::Key(w as u32, code, true)) } if m == 0x100 || w == 0x79 || w == 13 { return 0 } }
         0x101 | 0x105 => push(In::Key(w as u32, code, false)),
         0x102 => { if let Some(c) = char::from_u32(w as u32) { push(In::Char(c)) } return 0 }
+        0x200 if MOUSE.load(std::sync::atomic::Ordering::Relaxed) => {
+            let mut r = RECT::default(); unsafe { GetClientRect(h, &mut r); }
+            if r.b > 0 { push(In::Mouse(1.0 - ((l >> 16) as i16) as f32 * 2.0 / r.b as f32)) }
+        }
         0x201 | 0x202 => button(1, m == 0x201),
         0x204 | 0x205 => button(3, m == 0x204),
         0x207 | 0x208 => button(2, m == 0x207),
@@ -130,7 +137,7 @@ impl Window {
             if kind == "t" { for c in rest.encode_utf16() { PostMessageW(self.h, 0x102, c as usize, 0); } }
             else if let Ok(v) = rest.parse::<usize>() {
                 // k: a key by its number (n: the same, let go); d and u: down and up by position
-                match kind { "n" => PostMessageW(self.h, 0x101, v, 0), "d" => PostMessageW(self.h, 0x100, 0, (v << 16) as isize), "u" => PostMessageW(self.h, 0x101, 0, (v << 16) as isize), _ => PostMessageW(self.h, 0x100, v, 0) };
+                match kind { "m" => PostMessageW(self.h, 0x200, 0, v as isize), "b" => PostMessageW(self.h, v as u32, 0, 0), "n" => PostMessageW(self.h, 0x101, v, 0), "d" => PostMessageW(self.h, 0x100, 0, (v << 16) as isize), "u" => PostMessageW(self.h, 0x101, 0, (v << 16) as isize), _ => PostMessageW(self.h, 0x100, v, 0) };
             }
         }
     }

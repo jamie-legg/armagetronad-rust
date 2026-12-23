@@ -32,7 +32,7 @@ pub fn name(c: u16) -> String {
 }
 /// The name the menus show, as SDL spells it.
 pub fn shown(c: u16) -> String { match c { 0x201..=0x205 => format!("mouse button {}", c - 0x200), _ => name(c).to_lowercase().replace("keypad_", "keypad ").replace("lctrl", "left ctrl").replace("rctrl", "right ctrl").replace("lshift", "left shift").replace("rshift", "right shift").replace("lalt", "left alt").replace("ralt", "right alt").replace("pageup", "page up").replace("pagedown", "page down").replace("backslash", "\\") } }
-fn known(a: &str) -> bool { [PLAYER, CAMERA, GLOBAL].iter().any(|l| l.split(' ').any(|x| x == a)) || a.strip_prefix("INSTANT_CHAT_").is_some_and(|n| n.parse::<u8>().is_ok()) }
+fn known(a: &str) -> bool { [PLAYER, CAMERA, GLOBAL].iter().any(|l| l.split(' ').any(|x| x == a)) || a.strip_prefix("INSTANT_CHAT_").is_some_and(|n| n.parse::<u8>().is_ok()) || a.strip_prefix("PLUGIN:").and_then(|p| p.split_once(':')).is_some_and(|(i, a)| crate::plug::pack::id_ok(i) && crate::plug::pack::key_ok(a)) }
 /// One `KEYBOARD SCANCODE_x PLAYER_BIND action player` line. Global binds have player 0.
 pub fn read(l: &str) -> Option<(u16, String)> {
     let w: Vec<&str> = l.split_whitespace().collect();

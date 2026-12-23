@@ -1,0 +1,324 @@
+//! A plugin's package: a zip, or a maker's own folder, held to the rules of PLUGINS.md. Nothing in it is trusted.
+use super::json::Json;
+use std::collections::BTreeMap;
+
+pub const API: f64 = 2.0;
+const MOST_FILES: usize = 256;
+const MOST_PACKED: usize = 8_000_000;
+const MOST_UNPACKED: usize = 32_000_000;
+pub type Files = BTreeMap<String, Vec<u8>>;
+type R<T> = Result<T, String>;
+
+// ---- zip ----
+struct Bits<'a> { b: &'a [u8], at: usize, bit: u32, n: u32 }
+impl Bits<'_> {
+    fn take(&mut self, n: u32) -> Option<u32> {
+        while self.n < n { self.bit |= (*self.b.get(self.at)? as u32) << self.n; self.at += 1; self.n += 8 }
+        let v = self.bit & ((1u32 << n) - 1); self.bit >>= n; self.n -= n;
+        Some(v)
+    }
+    fn sym(&mut self, h: &Huff) -> Option<usize> {
+        let (mut code, mut first, mut at) = (0usize, 0usize, 0usize);
+        for l in 1..16 { code |= self.take(1)? as usize; let c = h.0[l] as usize; if code < first + c { return Some(h.1[at + code - first] as usize) } at += c; first = (first + c) << 1; code <<= 1 }
+        None
+    }
+}
+struct Huff([u16; 16], Vec<u16>);
+impl Huff {
+    fn new(l: &[u8]) -> Option<Huff> {
+        let mut n = [0u16; 16]; for x in l { n[*x as usize] += 1 } n[0] = 0;
+        let mut left = 1i32; for c in &n[1..] { left = left * 2 - *c as i32; if left < 0 { return None } }
+        let mut v = vec![]; for k in 1..16 { for (i, x) in l.iter().enumerate() { if *x == k { v.push(i as u16) } } }
+        Some(Huff(n, v))
+    }
+}
+/// Unpacks deflate data that has to come out at exactly `size` bytes.
+fn inflate(b: &[u8], size: usize) -> Option<Vec<u8>> {
+    const LB: [u16; 29] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+    const DB: [u16; 30] = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+    let (mut s, mut o) = (Bits { b, at: 0, bit: 0, n: 0 }, Vec::with_capacity(size.min(1 << 20)));
+    loop {
+        let last = s.take(1)?;
+        let (lit, dist) = match s.take(2)? {
+            0 => {
+                s.bit = 0; s.n = 0;
+                let h = b.get(s.at..s.at + 4)?; let n = u16::from_le_bytes([h[0], h[1]]);
+                if n != !u16::from_le_bytes([h[2], h[3]]) { return None }
+                let d = b.get(s.at + 4..s.at + 4 + n as usize)?; s.at += 4 + n as usize;
+                if o.len() + d.len() > size { return None }
+                o.extend_from_slice(d);
+                if last == 1 { break }
+                continue;
+            }
+            1 => { let mut l = [8u8; 288]; l[144..256].fill(9); l[256..280].fill(7); (Huff::new(&l)?, Huff::new(&[5; 30])?) }
+            2 => {
+                let (n, d, c) = (s.take(5)? as usize + 257, s.take(5)? as usize + 1, s.take(4)? as usize + 4);
+                let mut l = [0u8; 19];
+                for k in [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15].iter().take(c) { l[*k] = s.take(3)? as u8 }
+                let h = Huff::new(&l)?;
+                let mut l: Vec<u8> = vec![];
+                while l.len() < n + d { match s.sym(&h)? { k @ 0..=15 => l.push(k as u8), 16 => { let v = *l.last()?; let r = s.take(2)? as usize + 3; l.resize(l.len() + r, v) } k => { let r = if k == 17 { s.take(3)? as usize + 3 } else { s.take(7)? as usize + 11 }; l.resize(l.len() + r, 0) } } }
+                if l.len() != n + d || n > 286 { return None }
+                (Huff::new(&l[..n])?, Huff::new(&l[n..])?)
+            }
+            _ => return None,
+        };
+        loop {
+            match s.sym(&lit)? {
+                k @ 0..=255 => { if o.len() >= size { return None } o.push(k as u8) }
+                256 => break,
+                k => {
+                    let k = k - 257;
+                    let e = if !(8..28).contains(&k) { 0 } else { k as u32 / 4 - 1 };
+                    let n = *LB.get(k)? as usize + s.take(e)? as usize;
+                    let k = s.sym(&dist)?;
+                    let d = *DB.get(k)? as usize + s.take(if k < 4 { 0 } else { k as u32 / 2 - 1 })? as usize;
+                    if d > o.len() || o.len() + n > size { return None }
+                    for _ in 0..n { o.push(o[o.len() - d]) }
+                }
+            }
+        }
+        if last == 1 { break }
+    }
+    if o.len() == size { Some(o) } else { None }
+}
+fn crc32(b: &[u8]) -> u32 {
+    let t: [u32; 256] = std::array::from_fn(|i| (0..8).fold(i as u32, |c, _| if c & 1 != 0 { 0xEDB88320 ^ (c >> 1) } else { c >> 1 }));
+    !b.iter().fold(!0u32, |c, x| t[((c ^ *x as u32) & 255) as usize] ^ (c >> 8))
+}
+/// One part of a path; not one of the names Windows takes for devices either.
+fn part_ok(p: &str) -> bool {
+    if p.is_empty() || p.starts_with('.') || p.ends_with('.') { return false }
+    let s = p.split('.').next().unwrap_or("").to_ascii_lowercase();
+    !(["con", "prn", "aux", "nul"].contains(&&*s) || s.len() == 4 && (s.starts_with("com") || s.starts_with("lpt")) && s.as_bytes()[3].is_ascii_digit())
+}
+fn name_ok(n: &str) -> bool { n.len() <= 100 && n.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-./".contains(&c)) && n.split('/').all(part_ok) }
+
+pub fn unzip(b: &[u8]) -> R<Files> {
+    if b.len() > MOST_PACKED { return Err("the package is larger than 8 MB".into()) }
+    let bad = || "the package is damaged".to_string();
+    let u16 = |i: usize| b.get(i..i + 2).map(|x| u16::from_le_bytes([x[0], x[1]]) as usize).ok_or_else(bad);
+    let u32 = |i: usize| b.get(i..i + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]) as usize).ok_or_else(bad);
+    let end = (0..=b.len().saturating_sub(22)).rev().take(65536).find(|i| b[*i..].starts_with(b"PK\x05\x06")).ok_or_else(bad)?;
+    let n = u16(end + 10)?;
+    let mut at = u32(end + 16)?;
+    if u16(end + 4)? != 0 || u16(end + 6)? != 0 || u16(end + 8)? != n { return Err(bad()) }
+    if n > MOST_FILES { return Err("the package has more than 256 files".into()) }
+    let (mut o, mut seen, mut total) = (Files::new(), std::collections::BTreeSet::new(), 0);
+    for _ in 0..n {
+        if at > end || !b[at..end].starts_with(b"PK\x01\x02") { return Err(bad()) }
+        let (flags, method, crc, packed, size, name, local) = (u16(at + 8)?, u16(at + 10)?, u32(at + 16)?, u32(at + 20)?, u32(at + 24)?, u16(at + 28)?, u32(at + 42)?);
+        let next = at + 46 + name + u16(at + 30)? + u16(at + 32)?;
+        if next > end { return Err(bad()) }
+        let name = String::from_utf8_lossy(&b[at + 46..at + 46 + name]).into_owned();
+        at = next;
+        // a folder's own entry
+        if size == 0 && name.strip_suffix('/').is_some_and(name_ok) { continue }
+        if !name_ok(&name) || !seen.insert(name.to_ascii_lowercase()) { return Err("the package has a file name that is not allowed".into()) }
+        if flags & 1 != 0 || !(method == 8 || method == 0 && packed == size) { return Err("the package is packed in a way that is not allowed".into()) }
+        total += size;
+        if total > MOST_UNPACKED { return Err("the package is larger than 32 MB unpacked".into()) }
+        if !b.get(local..).is_some_and(|b| b.starts_with(b"PK\x03\x04")) { return Err(bad()) }
+        let from = local + 30 + u16(local + 26)? + u16(local + 28)?;
+        let d = b.get(from..from + packed).ok_or_else(bad)?;
+        let d = if method == 0 { d.to_vec() } else { inflate(d, size).ok_or_else(bad)? };
+        if crc32(&d) as usize != crc { return Err(bad()) }
+        o.insert(name, d);
+    }
+    Ok(o)
+}
+/// The same out of a folder, for whoever makes a plugin.
+pub fn folder(dir: &std::path::Path) -> R<Files> {
+    let (mut o, mut todo, mut total) = (Files::new(), vec![(dir.to_path_buf(), String::new())], 0);
+    while let Some((d, at)) = todo.pop() {
+        for e in std::fs::read_dir(&d).map_err(|e| e.to_string())?.flatten() {
+            let name = format!("{at}{}", e.file_name().to_string_lossy());
+            if e.file_name().to_string_lossy().starts_with('.') { continue }
+            if !name_ok(&name) { return Err(format!("the name {} is not allowed", plain(&name, 100))) }
+            let Ok(m) = std::fs::symlink_metadata(e.path()) else { continue };
+            if m.is_dir() { todo.push((e.path(), name + "/")); continue }
+            if !m.is_file() { continue }
+            total += m.len() as usize;
+            if o.len() >= MOST_FILES || total > MOST_UNPACKED { return Err("it has more than 256 files or 32 MB".into()) }
+            o.insert(name, std::fs::read(e.path()).map_err(|e| e.to_string())?);
+        }
+    }
+    Ok(o)
+}
+
+// ---- pictures and sounds ----
+pub type Picture = (i32, i32, Vec<u8>);
+/// A PNG as BGRA, top row first. Plugins' pictures never reach Windows' own readers.
+pub fn png(b: &[u8]) -> R<Picture> {
+    let bad = || "a damaged PNG".to_string();
+    if !b.starts_with(b"\x89PNG\r\n\x1a\n") { return Err("not a PNG".into()) }
+    let be = |b: &[u8]| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize;
+    let (mut i, mut head, mut pal, mut clear, mut data) = (8, None, vec![], vec![], vec![]);
+    while let Some(h) = b.get(i..i + 8) {
+        let (n, k) = (be(h), &h[4..8]);
+        let d = b.get(i + 8..(i + 8).checked_add(n).ok_or_else(bad)?).ok_or_else(bad)?;
+        match k { b"IHDR" if n == 13 => head = Some((be(d), be(&d[4..]), d[8], d[9], d[12])), b"PLTE" => pal = d.to_vec(), b"tRNS" => clear = d.to_vec(), b"IDAT" => data.extend_from_slice(d), b"IEND" => break, _ => {} }
+        i += 12 + n;
+    }
+    let (w, h, depth, kind, laced) = head.ok_or_else(bad)?;
+    if w == 0 || h == 0 || w > 2048 || h > 2048 { return Err("a PNG may be 2048 x 2048 at most".into()) }
+    let ch = match (kind, depth) { (0, 1 | 2 | 4 | 8) => 1, (2, 8) => 3, (3, 1 | 2 | 4 | 8) => 1, (4, 8) => 2, (6, 8) => 4, _ => return Err("save the PNG with 8 bits a channel".into()) };
+    if laced != 0 { return Err("save the PNG without interlacing".into()) }
+    let (row, bpp) = ((w * ch * depth as usize).div_ceil(8), ch);
+    let raw = inflate(data.get(2..).ok_or_else(bad)?, (row + 1) * h).ok_or_else(bad)?;
+    let (mut last, mut o) = (vec![0u8; row], Vec::with_capacity(w * h * 4));
+    for l in raw.chunks(row + 1) {
+        let mut c = l[1..].to_vec();
+        for x in 0..row {
+            let (a, u, d) = (if x >= bpp { c[x - bpp] as i32 } else { 0 }, last[x] as i32, if x >= bpp { last[x - bpp] as i32 } else { 0 });
+            let p = match l[0] { 0 => 0, 1 => a, 2 => u, 3 => (a + u) / 2, 4 => { let p = a + u - d; let (x, y, z) = ((p - a).abs(), (p - u).abs(), (p - d).abs()); if x <= y && x <= z { a } else if y <= z { u } else { d } } _ => return Err(bad()) };
+            c[x] = c[x].wrapping_add(p as u8);
+        }
+        for x in 0..w {
+            let v = if depth < 8 { let k = x * depth as usize; (c[k / 8] >> (8 - depth as usize - k % 8)) & ((1 << depth) - 1) } else { c[x * ch] };
+            o.extend(match kind {
+                0 => { let g = (v as u32 * 255 / ((1u32 << depth) - 1)) as u8; [g, g, g, if clear.len() == 2 && clear[1] == v { 0 } else { 255 }] }
+                3 => { let p = pal.get(v as usize * 3..v as usize * 3 + 3).ok_or_else(bad)?; [p[2], p[1], p[0], clear.get(v as usize).copied().unwrap_or(255)] }
+                4 => [v, v, v, c[x * 2 + 1]],
+                _ => { let p = &c[x * ch..]; [p[2], p[1], p[0], if ch == 4 { p[3] } else { 255 }] }
+            });
+        }
+        last = c;
+    }
+    Ok((w as i32, h as i32, o))
+}
+/// A WAV as one channel from -1 to 1, and its rate.
+pub fn wav(b: &[u8]) -> R<(Vec<f32>, f64)> {
+    if b.len() < 12 || &b[..4] != b"RIFF" || &b[8..12] != b"WAVE" { return Err("not a WAV".into()) }
+    let (mut i, mut form, mut data) = (12, None, None);
+    while let Some(h) = b.get(i..i + 8) {
+        let n = u32::from_le_bytes([h[4], h[5], h[6], h[7]]) as usize;
+        let d = &b[i + 8..(i + 8).saturating_add(n).min(b.len())];
+        if &h[..4] == b"fmt " && d.len() >= 16 { form = Some((u16::from_le_bytes([d[0], d[1]]), d[2] as usize, u32::from_le_bytes([d[4], d[5], d[6], d[7]]), d[14])) }
+        if &h[..4] == b"data" { data = Some(d) }
+        i = (i + 8).saturating_add(n + n % 2);
+    }
+    match (form, data) {
+        (Some((1, ch @ 1..=2, rate @ 8000..=48000, bits @ (8 | 16))), Some(d)) => {
+            let w = bits as usize / 8;
+            if d.len() / (w * ch) > 48000 * 30 { return Err("a sound may be 30 seconds at most".into()) }
+            Ok((d.chunks_exact(w * ch).map(|f| f.chunks(w).map(|s| if w == 1 { (s[0] as f32 - 128.0) / 128.0 } else { i16::from_le_bytes([s[0], s[1]]) as f32 / 32768.0 }).sum::<f32>() / ch as f32).collect(), rate as f64))
+        }
+        _ => Err("save the WAV as PCM, 8 or 16 bit, mono or stereo, 8000 to 48000 Hz".into()),
+    }
+}
+
+// ---- plugin.json ----
+pub const MAY: [(&str, &str); 10] = [
+    ("hud", "draw over the game and the menus"), ("game", "see what the score table and your gauges show"), ("chat", "read, change and hide chat lines"), ("menu", "add pages to the menu"), ("settings", "remember its own settings"),
+    ("sound", "play its sounds"), ("web", "use the internet, only at"), ("join", "take you to a server when you press its button or key"), ("server", "know which server you are on, and the ticket it gave you"),
+    ("practice", "see every cycle, in local games only"),
+];
+#[derive(Clone, Default, Debug)]
+pub struct Info { pub id: String, pub name: String, pub version: String, pub author: String, pub licence: String, pub summary: String, pub may: Vec<String>, pub hosts: Vec<String>, pub needs: Vec<(String, String)>, pub actions: Vec<(String, String)> }
+impl Info { pub fn may(&self, k: &str) -> bool { self.may.iter().any(|m| m == k) } }
+
+/// Text for the game's font: Latin-1, no control characters, and never the start of a colour code.
+pub fn plain(s: &str, most: usize) -> String {
+    let mut o = String::new();
+    for c in s.chars().filter(|c| !c.is_control()).take(most) { let c = if c as u32 > 255 { '?' } else { c }; o.push(if c == 'x' && o.ends_with('0') { 'X' } else { c }) }
+    o
+}
+pub fn id_ok(s: &str) -> bool { (2..=40).contains(&s.len()) && !s.starts_with('-') && s.bytes().all(|c| matches!(c, b'a'..=b'z' | b'0'..=b'9' | b'-')) && part_ok(s) }
+pub fn key_ok(s: &str) -> bool { (1..=32).contains(&s.len()) && s.bytes().all(|c| matches!(c, b'a'..=b'z' | b'0'..=b'9' | b'_')) }
+/// "1.2.3" as something to compare.
+pub fn version(s: &str) -> Option<[u32; 3]> { let v: Option<Vec<u32>> = s.split('.').map(|p| if (1..=6).contains(&p.len()) && p.bytes().all(|c| c.is_ascii_digit()) { p.parse().ok() } else { None }).collect(); v?.try_into().ok() }
+fn host_ok(s: &str) -> bool {
+    // a stand-in on this PC is for makers, and has to be asked for: see http.rs
+    if let Some(p) = s.strip_prefix("localhost:") { return p.parse::<u16>().is_ok() }
+    let v: Vec<&str> = s.split('.').collect();
+    s.len() <= 100 && v.len() > 1 && v.iter().all(|p| !p.is_empty() && !p.starts_with('-') && !p.ends_with('-') && p.bytes().all(|c| matches!(c, b'a'..=b'z' | b'0'..=b'9' | b'-'))) && v[v.len() - 1].bytes().all(|c| c.is_ascii_lowercase()) && !["local", "localhost", "internal", "lan"].contains(&v[v.len() - 1])
+}
+/// "rclva" or "rclva 1.2.0", one after the other with commas in between.
+pub fn wants(s: &str) -> Vec<(String, String)> { s.split(',').filter_map(|w| { let (a, b) = w.trim().split_once(' ').unwrap_or((w.trim(), "0.0.0")); if id_ok(a) && version(b.trim()).is_some() { Some((a.to_string(), b.trim().to_string())) } else { None } }).take(20).collect() }
+
+pub fn info(f: &Files, id: &str) -> R<Info> {
+    let j = f.get("plugin.json").filter(|b| b.len() <= 16000).and_then(|b| Json::parse(b)).filter(|j| matches!(j, Json::Obj(_))).ok_or("its plugin.json is missing or cannot be read")?;
+    if !id_ok(id) || j.get("id").str() != id { return Err("its id is not allowed, or not the file's name".into()) }
+    if *j.get("api") != Json::Num(API) { return Err("it was made for another version of the client".into()) }
+    let mut o = Info { id: id.into(), version: j.get("version").str().into(), ..Default::default() };
+    if version(&o.version).is_none() { return Err("its version is not three plain numbers".into()) }
+    for (k, most, to) in [("name", 40, &mut o.name), ("author", 80, &mut o.author), ("licence", 80, &mut o.licence), ("summary", 160, &mut o.summary)] {
+        let s = j.get(k).str();
+        *to = plain(s, most);
+        if s.trim().is_empty() || s.chars().count() > most || s.chars().any(char::is_control) { return Err(format!("its {k} is missing or too long")) }
+    }
+    let list = |k: &str| match j.get(k) { Json::Null => Ok(vec![]), Json::List(v) if v.len() <= 20 => Ok(v.clone()), _ => Err(format!("its {k} is not a list, or longer than 20")) };
+    for m in list("permissions")? { if !MAY.iter().any(|x| x.0 == m.str()) { return Err("it asks for a permission this client does not know".into()) } o.may.push(m.str().into()) }
+    for h in list("hosts")? { if !host_ok(h.str()) { return Err("one of its hosts is not a site's name".into()) } o.hosts.push(h.str().into()) }
+    if o.may("web") == o.hosts.is_empty() { return Err("the permission web and the list of hosts go together".into()) }
+    for n in list("needs")? { let w = wants(n.str()); if w.len() != 1 || w[0].0 == id { return Err("one of its needs is not a plugin's id".into()) } o.needs.extend(w) }
+    for a in list("actions")? { let (k, n) = (a.get("id").str(), a.get("name").str()); if !key_ok(k) || n.is_empty() || n.chars().count() > 40 { return Err("one of its actions has no good id or name".into()) } o.actions.push((k.into(), plain(n, 40))) }
+    let script = f.get("main.lua");
+    if script.is_some_and(|s| s.len() > 256_000) { return Err("its main.lua is larger than 256 KB".into()) }
+    if script.is_none() && !(o.may.is_empty() && o.actions.is_empty()) { return Err("it asks for permissions but has no main.lua".into()) }
+    // reading, then using, a file that is wrong is one step too late
+    let mut dots = 0;
+    for (n, b) in f {
+        let of = |e: String| format!("{n}: {e}");
+        let last = n.rsplit('/').next().unwrap_or("");
+        if n.ends_with(".png") { let p = png(b).map_err(of)?; dots += p.0 * p.1; if dots > 32 << 20 { return Err("its pictures are too large together".into()) } } else if n.ends_with(".wav") { wav(b).map_err(of)?; } else if last == "style.json" { style(b).map_err(of)?; }
+        else if n == "language.txt" { language(b).map_err(of)?; }
+    }
+    Ok(o)
+}
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Style { pub colors: Vec<(String, [f32; 3])>, pub mouse: Option<bool> }
+pub const COLORS: [&str; 5] = ["title", "text", "selected", "help", "arrows"];
+pub fn color(s: &str) -> Option<[f32; 3]> { let h = s.strip_prefix('#').filter(|h| h.len() == 6 && h.bytes().all(|c| c.is_ascii_hexdigit()))?; let n = u32::from_str_radix(h, 16).ok()?; Some([16, 8, 0].map(|k| (n >> k & 255) as f32 / 255.0)) }
+pub fn style(b: &[u8]) -> R<Style> {
+    let Some(Json::Obj(v)) = Json::parse(b) else { return Err("cannot be read".into()) };
+    let mut o = Style::default();
+    for (k, v) in v { match v { Json::Bool(m) if k == "mouse" => o.mouse = Some(m), Json::Str(s) if COLORS.contains(&&*k) => o.colors.push((k, color(&s).ok_or("a colour is \"#RRGGBB\"")?)), _ => return Err(format!("there is no {}", plain(&k, 40))) } }
+    Ok(o)
+}
+/// `name<tab or space>text` lines, the names being those of the game's lang.txt. Data only: a line cannot name another file.
+pub fn language(b: &[u8]) -> R<Vec<(String, String)>> {
+    let mut o = vec![];
+    for (i, l) in String::from_utf8_lossy(b).lines().enumerate() {
+        let l = l.trim_start();
+        if l.is_empty() || l.starts_with('#') { continue }
+        let (k, v) = l.split_once(['\t', ' ']).unwrap_or((l, ""));
+        if k == "include" || !k.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-') { return Err(format!("line {} does not start with a text's name", i + 1)) }
+        o.push((k.into(), v.trim().chars().map(|c| if c as u32 > 255 { '?' } else { c }).collect()));
+    }
+    Ok(o)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn pictures_read_as_windows_reads_them() {
+        for p in ["font", "font_extra", "font_s", "floor", "floor_a", "floor_b", "rim_wall", "dir_wall", "sky", "shadow", "cycle_body", "cycle_wheel"] {
+            let b = std::fs::read(format!("src/tex/{p}.png")).unwrap();
+            assert!(png(&b) == Ok(crate::tex::decode(&b).unwrap()), "{p}");
+        }
+    }
+    #[test] fn names_hosts_and_versions() {
+        for n in ["a/b.png", "main.lua"] { assert!(name_ok(n), "{n}") }
+        for n in ["", "../a", "a/../b", "/a", "a//b", "a\\b", "c:x", ".a", "a.", "CON", "nul.txt", "x/com1.png", "a b", "\u{e4}"] { assert!(!name_ok(n), "{n}") }
+        for h in ["retrocyclesleague.com", "a-b.example.co", "localhost:8000"] { assert!(host_ok(h), "{h}") }
+        for h in ["com", "127.0.0.1", "10.0.0.1", "a..b", "a.com/x", "a.com:80", "A.com", "u@a.com", "router.local", "localhost", "[::1]", "-a.com"] { assert!(!host_ok(h), "{h}") }
+        assert_eq!((version("1.2.3"), version("1.2"), version("1.2.x"), version("1.2.1234567")), (Some([1, 2, 3]), None, None, None));
+        assert_eq!(wants("rclva 1.2.0, my-ui,../x"), [("rclva".to_string(), "1.2.0".to_string()), ("my-ui".into(), "0.0.0".into())]);
+        assert_eq!(plain("0xff0000a\n\u{1f600}", 40), "0Xff0000a?");
+    }
+    /// The 400 packages src/plug/test/packages.py makes, each with what has to be said about it.
+    #[test] fn bad_packages_are_refused() {
+        let Ok(dir) = std::env::var("RCL_PACKAGES") else { return };
+        let (mut n, mut wrong) = (0, 0);
+        for l in std::fs::read_to_string(format!("{dir}/cases.txt")).unwrap().lines() {
+            let (name, want) = l.split_once('\t').unwrap();
+            let b = std::fs::read(format!("{dir}/{name}.rclp")).unwrap();
+            let got = match unzip(&b).and_then(|f| info(&f, "sample")) { Ok(_) => "ok".to_string(), Err(e) => e };
+            n += 1;
+            if want != "any" && !got.contains(want) { wrong += 1; println!("{name}: wanted {want}, got {got}") }
+        }
+        println!("{n} packages"); assert!(n > 100 && wrong == 0);
+    }
+}

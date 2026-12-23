@@ -358,9 +358,10 @@ fn matrix(p: V2, z: f64, d: V2, rise: f64, top: V2, x: f64, y: f64, near: f64) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn original() -> Cfg { let mut c = Cfg::new(); c.apply("CAMERA_CUSTOM_BACK 6\nCAMERA_CUSTOM_RISE 4\nCAMERA_CUSTOM_PITCH -.58"); c }
     fn center() -> Center { Center { i: 0, pos: v2(50.0, 50.0), dir: v2(0.0, 1.0), cam_dir: v2(0.0, 1.0), last_dir: v2(1.0, 0.0), speed: 30.0, alive: true, watch: true, z: 0.75, skew: 0.0 } }
     #[test] fn custom_camera_settles_behind_the_rider() {
-        let (cfg, w) = (Cfg::new(), { let mut w = World::new(Default::default()); crate::map::load(&mut w, crate::map::SQUARE); w });
+        let (cfg, w) = (original(), { let mut w = World::new(Default::default()); crate::map::load(&mut w, crate::map::SQUARE); w });
         let mut r = Rims::default(); r.grow(4, 10000.0, 0.0);
         let mut c = Cam::new(&cfg, &w.set, center());
         for i in 0..600 { c.step(&cfg, &w.set, &w, &mut r, center(), 1.0 / 60.0, i as f64 / 60.0, 60.0) }
@@ -369,7 +370,7 @@ mod tests {
         assert!((c.z - 16.75).abs() < 0.01 && (c.rise + 0.58).abs() < 1e-6);
     }
     #[test] fn a_glance_swings_round_and_back_at_the_same_distance() {
-        let (cfg, w) = (Cfg::new(), { let mut w = World::new(Default::default()); crate::map::load(&mut w, crate::map::SQUARE); w });
+        let (cfg, w) = (original(), { let mut w = World::new(Default::default()); crate::map::load(&mut w, crate::map::SQUARE); w });
         let mut r = Rims::default(); r.grow(4, 10000.0, 0.0);
         let mut c = Cam::new(&cfg, &w.set, center());
         let mut run = |c: &mut Cam, n: usize| for _ in 0..n { c.step(&cfg, &w.set, &w, &mut r, center(), 1.0 / 60.0, 5.0, 60.0) };

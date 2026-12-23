@@ -7,7 +7,7 @@ A Windows program in one file. Unzip, start `rcl.exe`. Windows may warn about it
 Menus, texts, font, gauges, minimap, console, cameras, arena, cycles, walls and sounds follow the source of
 Armagetron Advanced 0.2.9-sty+ct+ap and use its own pictures, models and sounds.
 
-**Settings and keys.** The first start takes the original's defaults, then every setting and key of the same name from
+**Settings and keys.** The first start takes the original's defaults (its cursor keys set, and syn's camera), then every setting and key of the same name from
 `%APPDATA%\Armagetron Experimental\config\user_3_1_utf8.cfg`, if that file exists. It is only read, never changed.
 The camera is not in that file, so its settings (back, rise, pitch, field of view, glances) and the floor's colour come once from `settings_visual.cfg` and
 `autoexec.cfg` in Experimental's own `config` folder. To read them again, set `CAMERA_IMPORTED 0` in `user.cfg`.

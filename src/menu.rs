@@ -388,6 +388,6 @@ mod tests {
         k(&mut u, 0x28, '\0'); assert_eq!(k(&mut u, 0x27, '\0'), Out::Set("START_FOV_1".into()));
         k(&mut u, 0x26, '\0'); k(&mut u, 0x26, '\0'); assert_eq!(k(&mut u, 13, '\0'), Out::Closed);
         u.enter("player", &Cfg::new()); k(&mut u, 'x' as u32, 'x'); k(&mut u, 8, '\0'); k(&mut u, 8, '\0');
-        assert_eq!((cfg.i("START_FOV_1"), cfg.s("PLAYER_1")), (95, "Player "));
+        assert_eq!((cfg.i("START_FOV_1"), cfg.s("PLAYER_1")), (90, "Player "));
     }
 }

@@ -74,7 +74,7 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
     let size = size.and_then(|s| pair(s)).or(if test { None } else { pair(cfg.s("WINDOW_SIZE")) }).unwrap_or((1280, 720));
     let mut w = win::Window::open("Armagetron Advanced", size.0, size.1, !test)?;
     let mut r = Renderer::new()?;
-    let mut b = bench.map(Bench::new);
+    let mut b = bench.map(|f| Bench::new(f, &cfg));
     let mut traced = 0.0;
     let mut trace = trace.and_then(|p| std::fs::File::create(p).ok()).map(std::io::BufWriter::new);
     if !test { if b.is_none() { audio::start() } if cfg.b("FULLSCREEN") { w.fullscreen() } }
@@ -139,10 +139,10 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
     Ok(())
 }
 /// `--bench file`: times on the clock on the wall, to compare with other clients measured the same way.
-struct Bench { to: std::fs::File, first: bool, arena: f64, last: f64, next: f64, press: f64, old: i32, left: bool, each: Vec<f64>, waits: Vec<f64> }
+struct Bench { to: std::fs::File, first: bool, arena: f64, last: f64, next: f64, press: f64, old: i32, left: bool, keys: [u16; 2], each: Vec<f64>, waits: Vec<f64> }
 fn ms() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0) }
 impl Bench {
-    fn new(f: &String) -> Bench { Bench { to: std::fs::File::create(f).expect("the bench file"), first: true, arena: 0.0, last: 0.0, next: 0.0, press: 0.0, old: 0, left: false, each: vec![], waits: vec![] } }
+    fn new(f: &String, cfg: &Cfg) -> Bench { let k = |a: &str| cfg.binds.iter().find(|b| b.1 == a).map_or(0, |b| b.0); Bench { keys: [k("CYCLE_TURN_LEFT"), k("CYCLE_TURN_RIGHT")], to: std::fs::File::create(f).expect("the bench file"), first: true, arena: 0.0, last: 0.0, next: 0.0, press: 0.0, old: 0, left: false, each: vec![], waits: vec![] } }
     fn say(&mut self, l: &str) { use std::io::Write; let _ = writeln!(self.to, "{l}"); }
     /// After each finished picture: turns taken so far, -1 without a cycle, -2 when dead. True at the end.
     fn frame(&mut self, turns: i32, w: &win::Window) -> bool {
@@ -163,7 +163,7 @@ impl Bench {
         }
         if t > self.next && turns >= 0 {
             self.next = t + 250.0; self.old = turns;
-            let k = if self.left { 38 } else { 31 }; // the keys L and S
+            let k = self.keys[self.left as usize];
             self.left = !self.left; self.press = ms();
             w.post(&format!("d{k}")); w.post(&format!("u{k}"));
         }

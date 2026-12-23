@@ -1,0 +1,349 @@
+diff --git a/src/engine/ePath.cpp b/src/engine/ePath.cpp
+index 4f094d97..95a32e73 100644
+--- a/src/engine/ePath.cpp
++++ b/src/engine/ePath.cpp
+@@ -34,7 +34,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ #include "eSensor.h"
+ 
+ // heap of HalfEdges that are considered to be included in a possible path
+-static tHeap<eHalfEdge> open;
++static tHeap<eHalfEdge> openHeap;
+ static tHeap<eHalfEdge> closed;
+ 
+ 
+@@ -110,9 +110,9 @@ eWall* eHalfEdge::CrossesNewWall(const eGrid *grid) const
+ 
+ void eHalfEdge::ClearPathData()
+ {
+-    while (open.Len())
++    while (openHeap.Len())
+     {
+-        eHalfEdge *e = open.Remove(0);
++        eHalfEdge *e = openHeap.Remove(0);
+         e->origin_ = PATH_NONE;
+     }
+     while (closed.Len())
+@@ -161,12 +161,12 @@ void eHalfEdge::FindPath(const eCoord& startPoint, const eFace* startFace,
+     ClearPathData();
+     path.Clear();
+ 
+-    // start: add the three vertices around the origin to the open list
++    // start: add the three vertices around the origin to the openHeap list
+     {
+         eHalfEdge *run = startFace->Edge();
+         for (int i=2; i>=0; i--)
+         {
+-            run->SetMinPathLength( Distance(run, startPoint) + Distance(run, stopPoint), open, PATH_START );
++            run->SetMinPathLength( Distance(run, startPoint) + Distance(run, stopPoint), openHeap, PATH_START );
+ 
+             run = run->Next();
+         }
+@@ -175,13 +175,13 @@ void eHalfEdge::FindPath(const eCoord& startPoint, const eFace* startFace,
+     // search for a path until one of the edges of the goal face is in the closed list or we have to give up
+     eHalfEdge* stopEdge = NULL;
+ 
+-    while (open.Len() > 0 && !stopEdge)
++    while (openHeap.Len() > 0 && !stopEdge)
+     {
+-        // take the most promising HalfEdge out of the open list, put it
++        // take the most promising HalfEdge out of the openHeap list, put it
+         // into the closed list
+-        // and add all possible ways from there to the open list.
++        // and add all possible ways from there to the openHeap list.
+ 
+-        eHalfEdge *e = open.Remove(0);
++        eHalfEdge *e = openHeap.Remove(0);
+         tASSERT( e->origin_ < PATH_CLOSED );
+ 
+         int origin = e->origin_;
+@@ -323,22 +323,22 @@ void eHalfEdge::PossiblePath( ePATH_ORIGIN newOrigin, REAL minLength ) // tell t
+     {
+         // completely new entry.
+         tASSERT( Heap() == 0 );
+-        SetMinPathLength( minLength, open, newOrigin );
++        SetMinPathLength( minLength, openHeap, newOrigin );
+ 
+ #ifdef DEBUG
+         //      con << "adding " << *Point() << ", " << Vec() << ", origin "
+-        //	  << origin << " to open list.\n";
++        //	  << origin << " to openHeap list.\n";
+ #endif
+     }
+     else if( minLength <  MinPathLength() && origin_ < PATH_CLOSED)
+     {
+         // just update our info; the path got shorter.
+         tASSERT( Heap() != &closed );
+-        SetMinPathLength( minLength, open, newOrigin );
++        SetMinPathLength( minLength, openHeap, newOrigin );
+ 
+ #ifdef DEBUG
+         //      con << "updating " << *Point() << ", " << Vec() << ", origin "
+-        //	  << origin << " to open list.\n";
++        //	  << origin << " to openHeap list.\n";
+ #endif
+ 
+     }
+@@ -352,7 +352,7 @@ tHeapBase *eHalfEdge::Heap() const
+     if (origin_ >= PATH_CLOSED)
+         return &closed;
+ 
+-    return &open;
++    return &openHeap;
+ }
+ 
+ 
+diff --git a/src/engine/eSound.cpp b/src/engine/eSound.cpp
+index 3d2cd22c..a5f1eb40 100644
+--- a/src/engine/eSound.cpp
++++ b/src/engine/eSound.cpp
+@@ -48,7 +48,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ #endif
+ 
+ #ifndef DEDICATED
+-#ifdef  HAVE_LIBSDL_MIXER
++#if 0
+ #include <SDL_mixer.h>
+ static Mix_Music* music = NULL;
+ #endif
+@@ -194,7 +194,7 @@ void se_SoundInit()
+         desired.callback = fill_audio;
+         desired.userdata = NULL;
+ 
+-#ifdef HAVE_LIBSDL_MIXER
++#if 0
+         uses_sdl_mixer=true;
+ 
+         // init using SDL_Mixer
+@@ -275,7 +275,7 @@ void se_SoundExit(){
+         //    for(int i=wavs.Len()-1;i>=0;i--)
+         //wavs(i)->Exit();
+ 
+-#ifdef HAVE_LIBSDL_MIXER
++#if 0
+         if ( music )
+         {
+             if( Mix_PlayingMusic() )
+diff --git a/src/network/nSocket.cpp b/src/network/nSocket.cpp
+index 605e97e6..ada85716 100644
+--- a/src/network/nSocket.cpp
++++ b/src/network/nSocket.cpp
+@@ -56,6 +56,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ #include <sys/ioctl.h>
+ #include <sys/socket.h>
+ #else
++#include <winsock2.h>
++#include <ws2tcpip.h>
+ //#include <winsock2.h>
+ //#include <ws2tcpip.h>
+ //#include <Ws2tcpip.h>
+@@ -85,7 +87,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ #define EMSGSIZE WSAEMSGSIZE
+ #define ETIMEDOUT WSAETIMEDOUT
+ #define ENETUNREACH WSAENETUNREACH
+-#define close closesocket
++
+ #define snprintf _snprintf
+ #endif
+ 
+@@ -345,7 +347,7 @@ int ANET_NewSocket ()
+     return newsocket;
+ 
+ ErrorReturn:
+-    close (newsocket);
++    closesocket(newsocket);
+     return -1;
+ }
+ 
+@@ -369,7 +371,7 @@ int ANET_OpenSocket (int port )
+     return newsocket;
+ 
+ ErrorReturn:
+-    close (newsocket);
++    closesocket(newsocket);
+     return -1;
+ }
+ */
+@@ -744,7 +746,7 @@ int ANET_CloseSocket (int sock)
+ {
+     //if (sock == net_broadcastsocket)
+     //    net_broadcastsocket = 0;
+-    return close (sock);
++    return closesocket(sock);
+ }
+ 
+ 
+diff --git a/src/render/rConsoleCout.cpp b/src/render/rConsoleCout.cpp
+index bb62f293..ff26b054 100644
+--- a/src/render/rConsoleCout.cpp
++++ b/src/render/rConsoleCout.cpp
+@@ -415,7 +415,7 @@ void rConsole::DisplayAtNewline(){
+ }
+ 
+ 
+-#ifdef HAVE_UNISTD_H
++#if defined( HAVE_UNISTD_H ) && !defined( WIN32 ) // Windows has neither pipe() nor fork()
+ 
+ #define READ 0
+ #define WRITE 1
+diff --git a/src/render/rSysdep.cpp b/src/render/rSysdep.cpp
+index 0d6af6e4..b2d2345e 100644
+--- a/src/render/rSysdep.cpp
++++ b/src/render/rSysdep.cpp
+@@ -364,6 +364,7 @@ static void make_screenshot(){
+ #endif
+ }
+ 
++#include "refhook.h"
+ class PerformanceCounter
+ {
+ public:
+@@ -657,9 +658,10 @@ void rSysDep::SwapGL(){
+         break;
+     }
+ 
++    ref_run();
+ #if defined(SDL_OPENGL)
+     if (lastSuccess.useSDL)
+-        SDL_GL_SwapBuffers();
++        { if (!ref_swap()) SDL_GL_SwapBuffers(); }
+     //#elif defined(HAVE_FXMESA)
+     //fxMesaSwapBuffers();
+ #endif
+@@ -674,7 +676,7 @@ void rSysDep::SwapGL(){
+     }
+ #endif
+ 
+-    if (sr_screenshotIsPlanned){
++    ref_limit(); if (sr_screenshotIsPlanned){
+         make_screenshot();
+         sr_screenshotIsPlanned=false;
+     }
+diff --git a/src/render/refhook.h b/src/render/refhook.h
+new file mode 100644
+index 00000000..9d7d4806
+--- /dev/null
++++ b/src/render/refhook.h
+@@ -0,0 +1,52 @@
++#include <vector>
++#include <string>
++// reference runs: REFSCRIPT="1.5 k13;2 pmenu" presses keys and takes pictures
++static void ref_key(int down,int sym,int uni){ SDL_Event e; memset(&e,0,sizeof e); e.type=down?SDL_KEYDOWN:SDL_KEYUP; e.key.state=down?SDL_PRESSED:SDL_RELEASED; e.key.keysym.sym=(SDLKey)sym; e.key.keysym.unicode=uni; SDL_PushEvent(&e); }
++static void ref_shot(char const *n){
++    int w=sr_screenWidth,h=sr_screenHeight; std::vector<unsigned char> b(w*h*3); glPixelStorei(GL_PACK_ALIGNMENT,1); glReadPixels(0,0,w,h,GL_RGB,GL_UNSIGNED_BYTE,&b[0]);
++    std::string f=std::string(getenv("REFOUT"))+"/"+n+".ppm"; FILE*o=fopen(f.c_str(),"wb"); if(!o) return; fprintf(o,"P6 %d %d 255\n",w,h); for(int y=h-1;y>=0;y--) fwrite(&b[y*w*3],1,w*3,o); fclose(o);
++}
++// REFBENCH: a file for marks, in milliseconds of the clock on the wall. Pictures are counted for three seconds as in play;
++// everything else is timed until the card has finished the picture
++#include <chrono>
++#include <algorithm>
++extern float se_GameTime();
++int (*ref_turns)()=0;
++void (*ref_dump)()=0;
++static double ref_ms(){ return std::chrono::duration<double,std::milli>(std::chrono::system_clock::now().time_since_epoch()).count(); }
++static FILE *ref_out(){ static char *at=getenv("REFBENCH"); static FILE *o=at?fopen(at,"w"):0; return o; }
++// how long the graphics card worked on the last picture, in ms
++#include <thread>
++typedef void (APIENTRY *RQ1)(int,unsigned*); typedef void (APIENTRY *RQ2)(unsigned,unsigned); typedef void (APIENTRY *RQ3)(unsigned); typedef void (APIENTRY *RQ4)(unsigned,unsigned,unsigned*);
++static double ref_card(){ static RQ1 gen=(RQ1)wglGetProcAddress("glGenQueries"); static RQ2 beg=(RQ2)wglGetProcAddress("glBeginQuery"); static RQ3 end=(RQ3)wglGetProcAddress("glEndQuery"); static RQ4 get=(RQ4)wglGetProcAddress("glGetQueryObjectuiv"); static unsigned q=0; unsigned ns=0; static bool on=getenv("REFCARD"); if(!on) return 0;
++    if(!q) gen(1,&q); else { end(0x88BF); get(q,0x8866,&ns); } beg(0x88BF,q); return ns/1e6; }
++// REFFPS: the same frame limit as in the Rust client
++static void ref_limit(){ static char *at=getenv("REFFPS"); static double gap=at?1000/atof(at):0; static double due=0; if(!gap) return; double t=ref_ms(); due=std::max(due+gap,t-gap); while((t=ref_ms())<due) if(due-t>30) std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
++// REFSWAP: show the picture without going through the SDL library, to see what that costs
++static bool ref_swap(){ static bool on=getenv("REFSWAP"); if(on) SwapBuffers(wglGetCurrentDC()); return on; }
++static void ref_bench(){
++    FILE *o=ref_out(); if(!o) return;
++    static bool first=true,arena=false,done=false,left=false; static int n=0,old=0; static double t0=0,last=0,worst=0,press=0,next=0; static std::vector<double> w,f,g;
++    bool wait=!arena||ref_ms()-t0>7400; if(wait) glFinish(); double card=ref_card(); double t=ref_ms(); int c=ref_turns?ref_turns():-1;
++    if(first){ first=false; fprintf(o,"first %.1f\n",t); fflush(o); }
++    if(!arena&&c>=0){ arena=true; t0=last=t; next=t+7600; fprintf(o,"arena %.1f\n",t); fflush(o); return; }
++    if(!arena||done) return;
++    if(press>0&&c>old){ w.push_back(t-press); press=0; }
++    if(press>0&&t-press>100) press=0;
++    if(t-t0>4300&&!wait){ f.push_back(t-last); g.push_back(card); }
++    last=t;
++    if(t-t0>10500){ done=true; std::sort(f.begin(),f.end()); double s=0; for(double x:f) s+=x; n=f.size(); fprintf(o,"frames %d fps %.0f middle %.3f p99 %.3f worst %.3f\n",n,n*1000/s,f[n/2],f[n*99/100],f[n-1]);
++        std::sort(w.begin(),w.end()); if(w.size()) fprintf(o,"keys %d middle %.3f worst %.3f\n",(int)w.size(),w[w.size()/2],w.back()); std::sort(g.begin(),g.end()); fprintf(o,"card middle %.4f p99 %.4f\n",g[n/2],g[n*99/100]); fprintf(o,"end\n"); fflush(o); return; }
++    if(t>next&&c>=0){ next=t+150; old=c; int k=left?'l':'s'; left=!left; press=ref_ms(); ref_key(1,k,k); ref_key(0,k,0); }
++}
++static void ref_run(){
++    static bool period=(timeBeginPeriod(1),true); (void)period; if(ref_dump) ref_dump();
++    ref_bench();
++    static char *at=getenv("REFSCRIPT"); static unsigned t0=SDL_GetTicks();
++    while(at&&*at){ char*e; double t=strtod(at,&e); if((SDL_GetTicks()-t0)/1000.0<t) return; while(*e==' ')e++; char op=*e++; char*q=strchr(e,';'); std::string a(e,q?q-e:strlen(e)); at=q?q+1:0;
++        int v=atoi(a.c_str());
++        if(op=='k'||op=='d'){ static char*kf=getenv("REFKEYS"); static FILE*ko=kf?fopen(kf,"w"):0; if(ko){ fprintf(ko,"K %.5f\n",ref_ms()/1000); fflush(ko); } }
++        if(op=='k'){ if(ref_out()){ fprintf(ref_out(),"key %.1f\n",ref_ms()); fflush(ref_out()); } ref_key(1,v,v<128?v:0);ref_key(0,v,0);} if(op=='d')ref_key(1,v,v<128?v:0); if(op=='u')ref_key(0,v,0);
++        if(op=='t') for(size_t i=0;i<a.size();i++){ref_key(1,a[i],a[i]);ref_key(0,a[i],0);} if(op=='p') ref_shot(a.c_str()); if(op=='x') _exit(0);
++    }
++}
+diff --git a/src/thirdparty/particles/papi.h b/src/thirdparty/particles/papi.h
+index 17256f13..de71795a 100644
+--- a/src/thirdparty/particles/papi.h
++++ b/src/thirdparty/particles/papi.h
+@@ -21,7 +21,7 @@
+ #ifdef PARTICLEDLL_EXPORTS
+ #define PARTICLEDLL_API __declspec(dllexport)
+ #else
+-#define PARTICLEDLL_API __declspec(dllimport)
++#define PARTICLEDLL_API
+ #endif
+ 
+ #else
+diff --git a/src/tools/tDirectories.cpp b/src/tools/tDirectories.cpp
+index c36224c1..5818e941 100644
+--- a/src/tools/tDirectories.cpp
++++ b/src/tools/tDirectories.cpp
+@@ -27,6 +27,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+ */
+ 
+ #include "config.h"
++#include <direct.h>
++#include <windows.h>
++#include <shlobj.h>
+ 
+ #include <errno.h>
+ #include <sys/types.h>
+@@ -75,7 +78,9 @@ static const char * s_topSourceDir = ".";
+ 
+ #ifdef TOP_SOURCE_DIR
+ // #include "tPaths.h"
++#undef DATADIR
+ #include "tUniversalVariables.h"
++#undef DATADIR
+ #endif
+ 
+ #ifndef PREFIX
+diff --git a/src/tron/gCycle.cpp b/src/tron/gCycle.cpp
+index 78153a33..6b711937 100644
+--- a/src/tron/gCycle.cpp
++++ b/src/tron/gCycle.cpp
+@@ -7499,3 +7499,29 @@ static void sg_setCycleBraking(std::istream &s)
+     }
+ }
+ static tConfItemFunc sg_setCycleBrakingConf("SET_CYCLE_BRAKING",sg_setCycleBraking);
++
++#ifndef DEDICATED // hooks for the benchmarks, in the client only
++extern int (*ref_turns)();
++static int ref_my_turns(){ for(int i=se_PlayerNetIDs.Len()-1;i>=0;--i){ ePlayerNetID*p=se_PlayerNetIDs(i); if(p->IsHuman()&&p->Object()){ gCycle*c=dynamic_cast<gCycle*>(p->Object()); if(c) return c->Alive()?c->GetTurns():-2; } } return -1; }
++static struct RefTurns{ RefTurns(){ ref_turns=ref_my_turns; } } ref_turns_set;
++
++// REFTRACE: where every rider and the wall behind them is drawn, 200 times a second
++#include <chrono>
++extern void (*ref_dump)();
++static void ref_cycles(){
++    static char *at=getenv("REFTRACE"); if(!at) return; static FILE *o=fopen(at,"w"); static double last=0;
++    double t=std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); if(t-last<.005||!eGrid::CurrentGrid()||sn_GetNetState()!=nCLIENT) return; last=t;
++    const tList<eGameObject>& l=eGrid::CurrentGrid()->GameObjects();
++    for(int i=0;i<l.Len();i++){ gCycle*c=dynamic_cast<gCycle*>(l(i)); if(!c||!c->Alive()) continue; eCoord p=c->PredictPosition(),d=c->Direction(),b=c->currentWall?c->currentWall->beg:p,e=c->currentWall?c->currentWall->end:p;
++        fprintf(o,"%.5f %.4f %d %d %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.4f %.4f\n",t,(double)se_GameTime(),(int)c->ID(),c->Owner()==sn_myNetID,p.x,p.y,d.x,d.y,b.x,b.y,e.x,e.y,(double)sn_Connections[0].ping.GetPing(),(double)c->Lag()); }
++}
++// REFCONF: every setting a server can order, its kind and the value the client starts from
++#include "nConfig.h"
++#include <sstream>
++static void ref_conf(){ char *at=getenv("REFCONF"); if(!at) return; FILE*o=fopen(at,"w"); nConfItemBase::s_RevertToDefaults(); tConfItemBase::tConfItemMap&m=tConfItemBase::ConfItemMap();
++    for(tConfItemBase::tConfItemMap::iterator i=m.begin();i!=m.end();++i){ tConfItemBase*t=(*i).second; if(!dynamic_cast<nConfItemBase*>(t)) continue; std::ostringstream v; t->WriteVal(v);
++        char k=dynamic_cast<nConfItem<REAL>*>(t)?'F':dynamic_cast<nConfItem<bool>*>(t)?'B':dynamic_cast<nConfItem<int>*>(t)?'I':dynamic_cast<nConfItem<tString>*>(t)?'S':'?';
++        fprintf(o,"%s %c %s\n",(const char*)(*i).first,k,v.str().c_str()); } fclose(o); _exit(0); }
++static void ref_all(){ static int n=0; if(++n==5) ref_conf(); ref_cycles(); }
++static struct ref_set{ ref_set(){ ref_dump=&ref_all; } } ref_set_;
++#endif

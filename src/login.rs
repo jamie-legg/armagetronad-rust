@@ -84,7 +84,9 @@ impl Cfg {
         let key = r.key();
         self.logins.retain(|p| p.user != user || p.key != key);
         let mode = self.i("PASSWORD_STORAGE");
-        if let (Some(hash), true) = (hash, mode >= 0) { self.logins.push(Kept { user: user.into(), key, hash, save: mode > 0 }) }
+        // the server names the user and the method: with a line break in them it could write settings into our file
+        let plain = !user.chars().chain(key.chars()).any(char::is_control);
+        if let (Some(hash), true) = (hash, mode >= 0) { self.logins.push(Kept { user: user.into(), key, hash, save: mode > 0 && plain }) }
     }
 }
 
@@ -122,5 +124,8 @@ mod tests {
         assert_eq!(c.kept(&ask("bmd5")), None);
         assert_eq!(Kept::read(&c.logins[0].line()).as_ref(), Some(&c.logins[0]));
         c.keep(&r, "tester", None); assert!(c.logins.is_empty());
+        let mut evil = ask("md5"); evil.suffix = "\nMASTER_SERVER x\n".into();
+        c.keep(&evil, "tester", Some(h)); c.keep(&r, "a\nMASTER_SERVER x", Some(h));
+        assert!(c.logins.len() == 2 && c.logins.iter().all(|p| !p.save), "a server must not write lines into user.cfg");
     }
 }

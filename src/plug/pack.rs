@@ -87,9 +87,10 @@ fn crc32(b: &[u8]) -> u32 {
     !b.iter().fold(!0u32, |c, x| t[((c ^ *x as u32) & 255) as usize] ^ (c >> 8))
 }
 /// One part of a path; not one of the names Windows takes for devices either.
-fn part_ok(p: &str) -> bool {
+/// A name that Windows takes as a plain file's: no hidden file, no way up, no device.
+pub fn part_ok(p: &str) -> bool {
     if p.is_empty() || p.starts_with('.') || p.ends_with('.') { return false }
-    let s = p.split('.').next().unwrap_or("").to_ascii_lowercase();
+    let s = p.split('.').next().unwrap_or("").trim_end().to_ascii_lowercase();
     !(["con", "prn", "aux", "nul"].contains(&&*s) || s.len() == 4 && (s.starts_with("com") || s.starts_with("lpt")) && s.as_bytes()[3].is_ascii_digit())
 }
 fn name_ok(n: &str) -> bool { n.len() <= 100 && n.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-./".contains(&c)) && n.split('/').all(part_ok) }

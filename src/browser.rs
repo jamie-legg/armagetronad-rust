@@ -37,10 +37,12 @@ impl Server {
         self.score = s as i32 + self.bias;
     }
     fn read(&mut self, r: &mut Rd) {
-        self.name = r.str(); self.users = r.int();
-        if !r.end() { self.low = r.int(); self.high = r.int(); self.release = r.str() }
+        // anyone can put a server on the list: no more of its texts than the screen needs
+        let text = |r: &mut Rd, most| r.str().chars().take(most).collect::<String>();
+        self.name = text(r, 500); self.users = r.int();
+        if !r.end() { self.low = r.int(); self.high = r.int(); self.release = text(r, 75) }
         if !r.end() { self.most = r.int() }
-        if !r.end() { self.names = r.str(); self.options = r.str().chars().take(240).collect(); self.url = r.str().chars().take(75).collect() }
+        if !r.end() { self.names = text(r, 5000); self.options = text(r, 240); self.url = text(r, 75) }
         self.known = true; self.silent = false; self.missed = 0;
     }
     /// The line kept until next time: the list is there at once, and the good servers are asked first.
@@ -347,6 +349,13 @@ mod tests {
         let mut r = Rd::new(&d); r.int(); r.str();
         let mut s = Server { ping: 0.2, ..Default::default() }; s.read(&mut r); s.rate();
         assert_eq!((plain(&s.name).as_str(), s.users, s.most, s.names.as_str(), s.score), ("Red", 3, 16, "a\nb\nc\n", 320));
+    }
+    #[test] fn a_server_with_endless_texts_is_cut_short() {
+        let mut d = vec![];
+        let long = "x".repeat(60000);
+        put_str(&mut d, &long); for n in [3, 0, 18] { put_int(&mut d, n) } put_str(&mut d, &long); put_int(&mut d, 16); for _ in 0..3 { put_str(&mut d, &long) }
+        let mut s = Server::default(); s.read(&mut Rd::new(&d));
+        assert_eq!([&s.name, &s.release, &s.names, &s.options, &s.url].map(|t| t.len()), [500, 75, 5000, 240, 75]);
     }
     #[test] fn a_server_is_kept_for_the_next_time() {
         let s = Server { addr: "127.0.0.1:4534".into(), bias: 10, score: 320, missed: 1, name: "0xff0000Red\tone".into(), url: "u".into(), ..Default::default() };

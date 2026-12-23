@@ -101,7 +101,7 @@ impl Renderer {
     }
     fn gauge(&mut self, value: f64, max: f64, at: (f64, f64, f64), title: &str, c: C4) {
         let (lx, ly, size) = at;
-        let v = value.clamp(0.0, max);
+        let v = hold(value, 0.0, max);
         let (x, y) = ((PI * v / max).cos(), (PI * v / max).sin());
         self.flat(T::None);
         let (w, h) = self.port();

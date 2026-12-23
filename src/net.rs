@@ -473,6 +473,8 @@ impl Client {
                 let base = self.world.base_speed();
                 let mut c = Cycle::new(v2(0.0, 0.0), v2(1.0, 0.0), -1e6, base);
                 c.id = o; c.player = player; c.color = valid(col.map(|x| if x.is_finite() { x.clamp(0.0, 1.0) } else { 1.0 }), 1.0); c.remote = true; c.turns = 0;
+                // one cycle for one number, however often a server creates it
+                self.world.cyc.retain(|c| c.id != o);
                 let i = self.world.add(c);
                 if player == self.my_player && player != 0 { self.dests.clear() }
                 self.cycle_sync(i, r);
@@ -697,7 +699,7 @@ impl Client {
                     if c.time >= until || c.time >= dt + slack || near && c.time >= dt - slack { break }
                     let v = (c.speed() * c.rubber_speed).max(0.05);
                     let to = if near { dt - slack } else { (c.time + left / v).min(dt + slack) };
-                    let to = to.clamp(c.time + 1e-5, c.time + 0.02).min(until);
+                    let to = hold(to, c.time + 1e-5, c.time + 0.02).min(until);
                     self.world.coast(i, to);
                 }
                 if turn != 0 && self.world.turned(self.world.cyc[i].wind, turn) == dw { self.world.do_turn(i, turn) }
@@ -810,7 +812,7 @@ impl Client {
             }
             // without prediction the others are shown where they were when the server told us
             let my = self.ping;
-            let far = if Some(i) == mine { 0.0 } else { self.players.get(&self.world.cyc[i].player).map_or(my * 0.5, |p| (p.ping + my) * 0.5).clamp(my - self.charity(), my + self.charity()) };
+            let far = if Some(i) == mine { 0.0 } else { hold(self.players.get(&self.world.cyc[i].player).map_or(my * 0.5, |p| (p.ping + my) * 0.5), my - self.charity(), my + self.charity()) };
             let c = &mut self.world.cyc[i];
             if Some(i) == mine || c.lag.0 <= 0.0 { c.lag.0 = far }
             let ts = (now - c.time).clamp(0.0, 1.0);
@@ -880,6 +882,9 @@ mod tests {
         let me = c.mine().unwrap();
         assert!(me == 2 && c.world.cyc[me].alive);
         c.destroy(100);
+        assert_eq!(c.world.cyc[c.mine().unwrap()].id, 102);
+        for _ in 0..50 { cycle(&mut c, 101, 8, true) }
+        assert_eq!(c.world.cyc.len(), 2, "the same cycle over and over is one cycle");
         assert_eq!(c.world.cyc[c.mine().unwrap()].id, 102);
     }
     /// A server's word that a rider is somewhere else now.

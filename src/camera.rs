@@ -120,7 +120,7 @@ impl Cam {
         let lower = !self.asks.is_empty() || !self.clamps(cfg, now);
         if !lower {
             let o = 0.01 + 0.1 * self.z;
-            p = v2(p.x.clamp(w.lo.x + o, (w.hi.x - o).max(w.lo.x + o)), p.y.clamp(w.lo.y + o, (w.hi.y - o).max(w.lo.y + o)));
+            p = v2(hold(p.x, w.lo.x + o, w.hi.x - o), hold(p.y, w.lo.y + o, w.hi.y - o));
         }
         for (t, ratio) in [(target, smooth), (self.c.pos, 0.0)] {
             let (o, d) = (self.c.pos, p - t);

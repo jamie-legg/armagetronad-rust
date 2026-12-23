@@ -45,7 +45,7 @@ impl Body {
         self.skew_v = (self.skew_v - 128.0 * (self.skew + lr * 0.5) * ts) / (1.0 + 24.0 * ts);
         if self.skew * self.skew_v > 4.0 { self.skew_v = 4.0 / self.skew }
         self.skew += self.skew_v * ts;
-        self.skew = self.skew.clamp(-l * 0.5, r * 0.5);
+        self.skew = hold(self.skew, -l * 0.5, r * 0.5);
         self.spark = if self.skew.abs() < (lr * 0.8).abs() { self.skew_v -= lr * 1000.0 * ts; 1.0 } else { 0.0 };
         if self.skew.abs() < (lr * 0.9).abs() { self.skew_v -= lr * 100.0 * ts }
         if self.skew.abs() > 0.5 { self.skew = self.skew.clamp(-0.5, 0.5); self.skew_v = 0.0 }
@@ -230,7 +230,7 @@ impl Renderer {
             if t0 < cut { put(p, at(t1.min(cut)), t0, t1.min(cut), 0.0, 0.0) }
             if t1 > cut {
                 let ra = (1.0 + (t0.max(cut) - time) / 2.0).max(0.0); let rb = (1.0 + (t1 - time) / 2.0).min(1.0);
-                let pt = |r: f64| { let x = (0.2 * r + r * r) / 2.0; let g = at((time + (r - 1.0) * 2.0).clamp(t0, t1)); (g * (1.0 - x) + front * x, time + (r - 1.0) * 2.0) };
+                let pt = |r: f64| { let x = (0.2 * r + r * r) / 2.0; let g = at(hold(time + (r - 1.0) * 2.0, t0, t1)); (g * (1.0 - x) + front * x, time + (r - 1.0) * 2.0) };
                 for n in 0..5 {
                     let (r0, r1) = (ra + (rb - ra) * n as f64 / 5.0, ra + (rb - ra) * (n + 1) as f64 / 5.0);
                     let ((p, ta), (q, tb)) = (pt(r0), pt(r1));

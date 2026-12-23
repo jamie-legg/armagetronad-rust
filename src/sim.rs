@@ -232,7 +232,7 @@ impl World {
         } else { c.vspeed += c.accel * vt }
         let min = base0 * s.speed_min;
         let max = if s.speed_max > 0.0 { base0 * s.speed_max } else { (100.0 + base0) * 1e5 };
-        if c.vspeed < min || c.vspeed > max { c.vspeed = c.vspeed.clamp(min, max.max(min)); c.accel = 0.0 }
+        if c.vspeed < min || c.vspeed > max { c.vspeed = hold(c.vspeed, min, max); c.accel = 0.0 }
     }
 
     pub fn turn_delay(&self, c: &Cycle) -> f64 {

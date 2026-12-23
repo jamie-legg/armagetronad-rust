@@ -92,7 +92,7 @@ pub fn load(w: &mut World, text: &str) -> bool {
 /// `Author/category/name-1.0.aamap.xml`, never anything that could leave the map folder.
 pub fn safe_path(p: &str) -> bool {
     !p.is_empty() && p.len() < 200 && p.ends_with(".xml")
-        && p.split('/').all(|s| !s.is_empty() && !s.starts_with('.') && !s.ends_with('.') && !s.ends_with(' ')
+        && p.split('/').all(|s| crate::plug::pack::part_ok(s) && !s.ends_with(' ')
             && s.chars().all(|c| c.is_ascii_alphanumeric() || " -_.+()'".contains(c)))
 }
 pub fn dir() -> PathBuf {
@@ -100,7 +100,8 @@ pub fn dir() -> PathBuf {
 }
 fn private(ip: IpAddr) -> bool {
     match ip {
-        IpAddr::V4(a) => a.is_private() || a.is_loopback() || a.is_link_local() || a.is_unspecified(),
+        IpAddr::V4(a) => a.is_private() || a.is_loopback() || a.is_link_local() || a.is_multicast() || a.is_broadcast() || a.octets()[0] == 0
+            || a.octets()[0] == 100 && a.octets()[1] & 0xc0 == 64, // behind a provider's or a VPN's own network
         IpAddr::V6(a) => a.is_loopback() || a.is_unspecified() || (a.segments()[0] & 0xfe00) == 0xfc00 || (a.segments()[0] & 0xffc0) == 0xfe80 || a.to_ipv4_mapped().is_some(),
     }
 }
@@ -154,7 +155,11 @@ mod tests {
     use super::*;
     #[test] fn paths_cannot_escape() {
         assert!(safe_path("Anonymous/polygon/regular/square-1.0.1.aamap.xml"));
-        for p in ["../x.xml", "/etc/x.xml", "a//b.xml", "C:/x.xml", "a\\..\\b.xml", "a/b.exe", "", "a/.../b.xml"] { assert!(!safe_path(p), "{p}"); }
+        for p in ["../x.xml", "/etc/x.xml", "a//b.xml", "C:/x.xml", "a\\..\\b.xml", "a/b.exe", "", "a/.../b.xml", "con.xml", "a/NUL.aamap.xml", "lpt1/b.xml", "aux .xml"] { assert!(!safe_path(p), "{p}"); }
+    }
+    #[test] fn addresses_of_ones_own_network_are_private() {
+        for a in ["10.0.0.1", "127.0.0.1", "192.168.1.1", "169.254.1.1", "0.0.0.0", "0.1.2.3", "100.64.0.1", "100.127.255.255", "224.0.0.1", "255.255.255.255", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1"] { assert!(private(a.parse().unwrap()), "{a}") }
+        for a in ["1.1.1.1", "100.63.0.1", "100.128.0.1", "2606:4700::1111"] { assert!(!private(a.parse().unwrap()), "{a}") }
     }
     #[test] fn square_loads_and_scales() {
         let mut s = crate::settings::Settings::default(); s.size_mult = 0.5;

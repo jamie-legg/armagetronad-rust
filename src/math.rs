@@ -14,6 +14,8 @@ impl V2 {
     /// complex multiplication: rotates and scales
     pub fn turn(self, o: V2) -> V2 { v2(self.x * o.x - self.y * o.y, self.x * o.y + self.y * o.x) }
 }
+/// `x` held between two bounds that came from a server. Unlike `clamp` it cannot panic: bad bounds give a bad number, not a crash.
+pub fn hold(x: f64, lo: f64, hi: f64) -> f64 { x.min(hi).max(lo) }
 /// Small xorshift generator; nothing here needs to be unpredictable.
 pub struct Rng(pub u64);
 impl Rng {
@@ -24,4 +26,12 @@ impl Rng {
     pub fn u(&mut self) -> u64 { self.0 ^= self.0 << 13; self.0 ^= self.0 >> 7; self.0 ^= self.0 << 17; self.0 }
     pub fn f(&mut self) -> f64 { (self.u() >> 11) as f64 / (1u64 << 53) as f64 }
     pub fn r(&mut self, a: f64, b: f64) -> f64 { a + (b - a) * self.f() }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn bad_bounds_do_not_crash() {
+        assert_eq!([hold(5.0, 0.0, 3.0), hold(-1.0, 0.0, 3.0), hold(2.0, 0.0, 3.0), hold(2.0, 0.0, -3.0)], [3.0, 0.0, 2.0, 0.0]);
+        for (x, lo, hi) in [(1.0, f64::NAN, 2.0), (1.0, 0.0, f64::NAN), (f64::NAN, 0.0, 1.0), (1.0, f64::INFINITY, f64::NEG_INFINITY)] { hold(x, lo, hi); }
+    }
 }

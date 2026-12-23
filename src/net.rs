@@ -624,7 +624,12 @@ impl Client {
                 let early = |h: &&Hole| new && h.d1 - h.d0 > 0.1;
                 self.stats.holes += h.iter().filter(early).count() as u32;
                 self.stats.foreseen += h.iter().filter(early).filter(|h| { let m = 0.5 * (h.d0 + h.d1); c.holes.iter().any(|x| x.d0 <= m && m <= x.d1) }).count() as u32;
-                c.holes.retain(|x| x.d1 < w.d0 - 0.01 || x.d0 > d1 + 0.01);
+                // of the holes known so far only what lies in this wall is replaced: one that reaches its corner is the next wall's
+                let old = std::mem::take(&mut c.holes);
+                for x in old {
+                    if x.d0 < w.d0 - 0.01 { c.holes.push(Hole { d1: x.d1.min(w.d0), ..x }) }
+                    if x.d1 > d1 + 0.01 { c.holes.push(Hole { d0: x.d0.max(d1), ..x }) }
+                }
                 c.holes.extend(h);
             }
         }
@@ -967,6 +972,69 @@ mod tests {
         for o in [100, 101] { moved(&mut c, o, 53.0, 1) }
         assert!(c.world.cyc[0].offset.len() > 1.0, "{:?}", c.world.cyc[0].offset);
         assert_eq!(c.world.cyc[1].offset.len(), 0.0);
+    }
+    /// We draw the others ahead of the server's word. Once it tells of a turn, nothing may stand past that corner,
+    /// whether the word comes in time, twice, too late, or never.
+    #[test]
+    fn a_line_of_another_player_ends_at_its_corner() {
+        let mut c = Client::connect("127.0.0.1:9", "player", [1, 2, 3]).unwrap();
+        c.my_player = 7;
+        cycle(&mut c, 101, 8, true);
+        c.world.cyc[0].remote = true;
+        // time, direction, place, distance, turns, last corner
+        let word = |t: f64, d: V2, p: V2, dist: f64, n: u16, at: V2| {
+            let mut o = vec![101]; put_real(&mut o, t); put_coord(&mut o, d); put_coord(&mut o, p); put_real(&mut o, 20.0); o.push(1); put_real(&mut o, dist); o.extend([0, n, 0]); put_coord(&mut o, at); o.extend([0, 65535, 0, 0]); o
+        };
+        let lines = |c: &Client| crate::scene::pieces(&c.world, 0, c.world.cyc[0].time);
+        let past = |c: &Client, x: f64| lines(c).iter().map(|l| l.0.x.max(l.1.x) - x).fold(-9.0, f64::max);
+        let (right, up) = (v2(1.0, 0.0), v2(0.0, 1.0));
+        c.message(24, 10, &word(1.5, right, v2(60.0, 50.0), 10.0, 1, v2(50.0, 50.0)));
+        c.world.coast(0, 2.2);
+        assert!(past(&c, 70.0) > 3.0, "drawn ahead: {:?}", lines(&c));
+        // it turned at 70 a while ago
+        let turned = word(2.1, up, v2(70.0, 52.0), 22.0, 2, v2(70.0, 50.0));
+        for n in [12, 13] {
+            c.message(24, n, &turned); c.world.coast(0, 2.3);
+            assert!(past(&c, 70.0).abs() < 0.02 && lines(&c).len() == 2, "{:?}", lines(&c));
+        }
+        // an older word arrives after it
+        c.message(24, 11, &word(1.9, right, v2(68.0, 50.0), 18.0, 1, v2(50.0, 50.0)));
+        assert!(past(&c, 70.0).abs() < 0.02 && c.world.cyc[0].turns == 2, "{:?}", lines(&c));
+        // of the next two turns, at 58 and then at 76, the first is never told: the line up vanishes until its wall comes
+        c.world.coast(0, 2.6);
+        c.message(24, 15, &word(2.7, up, v2(76.0, 60.0), 36.0, 4, v2(76.0, 58.0)));
+        let high = |c: &Client| lines(c).iter().filter(|l| (l.0.x - 70.0).abs() < 0.1 && (l.1.x - 70.0).abs() < 0.1).map(|l| l.0.y.max(l.1.y)).fold(0.0, f64::max);
+        assert!(high(&c) < 58.02 && past(&c, 76.0).abs() < 0.02, "{:?}", lines(&c));
+        // the server's own walls take the place of our guesses, without a rest of them
+        for (id, a, b, d0, t0, t1) in [(300, v2(50.0, 50.0), v2(70.0, 50.0), 0.0, 1.0, 2.0), (301, v2(70.0, 50.0), v2(70.0, 58.0), 20.0, 2.0, 2.4), (302, v2(70.0, 58.0), v2(76.0, 58.0), 28.0, 2.4, 2.6)] {
+            let mut o = vec![101]; put_coord(&mut o, a); put_coord(&mut o, (b - a) * (1.0 / (b - a).len())); put_real(&mut o, d0); put_real(&mut o, t0); put_int(&mut o, 0); put_coord(&mut o, b); put_real(&mut o, t1); o.push(1);
+            let mut r = Rd::new(&o); c.create(300, id, &mut r); assert!(!r.bad);
+            c.commit_walls();
+        }
+        assert!(c.world.cyc[0].segs.len() == 3 && c.world.cyc[0].segs.iter().all(|s| s.net >= 300), "{:?}", c.world.cyc[0].segs.len());
+        assert!((high(&c) - 58.0).abs() < 0.02 && past(&c, 76.0).abs() < 0.02, "{:?}", lines(&c));
+    }
+    /// An explosion at a corner opens both walls that meet there, and one at the end of a line opens that end.
+    #[test]
+    fn a_hole_that_reaches_a_corner_stays_open() {
+        // two walls that meet at 20, a hole in each up to the corner; whichever the server tells us last, both stay open
+        for order in [[300, 301], [301, 300]] {
+            let mut c = Client::connect("127.0.0.1:9", "player", [1, 2, 3]).unwrap();
+            cycle(&mut c, 101, 8, true);
+            let i = 0;
+            c.world.cyc[i].holes.push(Hole { d0: 5.0, d1: 25.0, time: 0.0 });
+            for id in order {
+                let (a, b, d0, d1, h0, h1) = if id == 300 { (v2(50.0, 50.0), v2(70.0, 50.0), 0.0, 20.0, 18.0, 20.0) } else { (v2(70.0, 50.0), v2(70.0, 60.0), 20.0, 30.0, 20.0, 21.5) };
+                let mut o = vec![101]; put_coord(&mut o, a); put_coord(&mut o, (b - a) * (1.0 / (b - a).len())); put_real(&mut o, d0); put_real(&mut o, 1.0); put_int(&mut o, 0);
+                put_coord(&mut o, b); put_real(&mut o, 1.5); o.extend([1, 4]);
+                for (solid, d) in [(1, d1), (1, h1), (0, h0), (1, d0)] { o.push(solid); put_real(&mut o, d); put_real(&mut o, 1.2) }
+                let mut r = Rd::new(&o); c.create(300, id, &mut r); assert!(!r.bad);
+                c.commit_walls();
+            }
+            let mut open: Vec<_> = c.world.cyc[i].holes.iter().map(|h| ((h.d0 * 100.0).round() / 100.0, (h.d1 * 100.0).round() / 100.0)).filter(|h| h.1 - h.0 > 0.01).collect();
+            open.sort_by(|a, b| a.0.total_cmp(&b.0));
+            assert_eq!(open, [(18.0, 20.0), (20.0, 21.5)], "{order:?}");
+        }
     }
     #[test]
     fn ping_is_steady_and_rather_too_long() {

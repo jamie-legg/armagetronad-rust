@@ -61,8 +61,9 @@ middle one of the runs; `results.json` has them all.
 ## How each number is measured
 - **Start:** from the moment Windows is asked to start the program until its first finished picture.
 - **Start a local game:** from the last key in the menu until the first picture with a bike in it.
-- **Frames a second:** the average from 4.3 to 7.4 seconds after the start of the game, right after the countdown.
-- **Turn key until the finished picture:** in the 3 seconds after that. The key is pressed right after a finished picture, about 19
+- **Frames a second:** the average from 4.3 to 7.4 seconds after the start of the game, right after the countdown. The arena is large
+  (size 2) and the bike turns left and right all the time, so that it is still alive at the end.
+- **Turn key until the finished picture:** in the 3 seconds after that. The key is pressed right after a finished picture, about 20
   times; the time ends with the first finished picture in which the bike has turned.
 - **Memory:** the most memory Windows ever gave the program (peak working set).
 - **Graphics card:** `nvidia-smi`, five readings a second during those 6 seconds. It covers the whole card, not only the client.

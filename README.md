@@ -39,25 +39,15 @@ Screen settings that no longer do anything (colour depth, Z buffer, check errors
 The computer players carry the original names and colours but think with simpler rules of their own.
 
 ## Size and speed, against the original
-Measured on 23 December 2026 on one PC (RTX 3090, i9-10900K, Windows 11), three runs each, middle value. The original is
-0.2.9-sty+ct+ap built from source with optimisation. Both ran in a hidden 1280x720 window with sync and sound off.
+The original is 0.2.9-sty+ct+ap, built from source with the compiler's optimisation on. What was changed in it for the tests, and how
+each number is measured, is in [tools/bench/ORIGINAL.md](tools/bench/ORIGINAL.md). `python tools/bench/run.py` measures everything again;
+[results.json](tools/bench/results.json) has every single run.
 
-| | This client | Original |
-|---|---|---|
-| Program | 2.3 MB in one file | 4.6 MB, about 24 MB with its folders (Experimental) |
-| Start to menu | 0.40 s | 0.46 s |
-| Start a local game, 1 opponent / 15 | 3 / 12 ms | 20 / 24 ms |
-| Frames a second, 1 opponent / 15 | 3306 / 1891 | 1918 / 1543 |
-| Key to finished picture, 1 opponent / 15 | 0.32 / 0.55 ms | 0.54 / 0.66 ms |
-| Memory | 97 MB | 105 MB |
-| Server list, 110 test servers at 40 ms: list open / 100 known | 0.5 / 0.8 s | 1.5 / 4.5 s |
-| Join an empty test server at 40 ms: whole game received | 0.3 s | 1.1 s |
-| Same, until the bike is there (the server decides) | 1.9 s | 2.1 s |
-| Graphics card busy at 240 frames a second, both at 210 MHz | 17 to 21% | 24 to 35% |
+<!-- benchmarks -->
+<!-- end of benchmarks -->
 
-**Lag.** On a test line of 105 ms both clients show other players equally far behind (the lag-o-meter's size: 75 and 73 ms of travel), as that is
-the way from the server to you. One thing differs on purpose: a turn is sent a second time in the next packet, about 17 ms later, so a lost packet delays it by that much and not by
-the 175 ms both needed to notice the loss. The copy has the same message number, so the server uses only the first to arrive.
+A turn is sent a second time in the next packet, about 17 ms later, on purpose: when a packet gets lost the turn is late by that much and
+not by the time it takes to notice the loss. The copy has the same message number, so the server uses only the first to arrive.
 
 Plugins made the program bigger: it was 1.65 MB before them. Its speed did not change.
 

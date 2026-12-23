@@ -117,7 +117,7 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
         let px = a.draw(&mut r, ww, hh, done || grab, dt);
         if grab && !done { a.keep(ww, hh, &px) }
         if let (Some(t), Some(Game::N(c))) = (&mut trace, &a.game) { if a.clock > traced + 0.005 { traced = a.clock; c.trace(t) } }
-        if let Some(b) = &mut b { if a.cfg.i("SWAP_MODE") != 1 { r.wait() } if b.frame(a.turns(), &w) { break } }
+        if let Some(b) = &mut b { if b.waits() { r.wait() } if b.frame(a.turns(), &w) { break } }
         if done {
             write_bmp(&shot.unwrap().0, ww, hh, &px).map_err(|e| e.to_string())?;
             println!("{frames} frames in {:.2}s, {:.0} per second", start.elapsed().as_secs_f32(), frames as f32 / start.elapsed().as_secs_f32());
@@ -144,14 +144,17 @@ fn ms() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPO
 impl Bench {
     fn new(f: &String, cfg: &Cfg) -> Bench { let k = |a: &str| cfg.binds.iter().find(|b| b.1 == a).map_or(0, |b| b.0); Bench { keys: [k("CYCLE_TURN_LEFT"), k("CYCLE_TURN_RIGHT")], to: std::fs::File::create(f).expect("the bench file"), first: true, arena: 0.0, last: 0.0, next: 0.0, press: 0.0, old: 0, left: false, each: vec![], waits: vec![] } }
     fn say(&mut self, l: &str) { use std::io::Write; let _ = writeln!(self.to, "{l}"); }
+    /// Pictures are counted for three seconds as in play. Everything else is timed until the card has finished the picture.
+    /// The bike turns all the time, so that it stays where it is safe; only the later turns are timed.
+    fn waits(&self) -> bool { self.arena == 0.0 || ms() - self.arena > 7400.0 }
     /// After each finished picture: turns taken so far, -1 without a cycle, -2 when dead. True at the end.
     fn frame(&mut self, turns: i32, w: &win::Window) -> bool {
         let t = ms();
         if self.first { self.first = false; self.say(&format!("first {t:.1}")) }
-        if self.arena == 0.0 { if turns >= 0 { self.arena = t; self.last = t; self.next = t + 4500.0; self.say(&format!("arena {t:.1}")) } return false }
-        if self.press > 0.0 && turns > self.old { self.waits.push(t - self.press); self.press = 0.0 }
-        if t - self.press > 300.0 { self.press = 0.0 }
-        if t - self.arena > 4300.0 { self.each.push(t - self.last) }
+        if self.arena == 0.0 { if turns >= 0 { self.arena = t; self.last = t; self.next = t + 4300.0; self.say(&format!("arena {t:.1}")) } return false }
+        if self.press > 0.0 && turns > self.old { if self.press - self.arena > 7450.0 { self.waits.push(t - self.press) } self.press = 0.0 }
+        if t - self.press > 100.0 { self.press = 0.0 }
+        if t - self.arena > 4300.0 && !self.waits() { self.each.push(t - self.last) }
         self.last = t;
         if t - self.arena > 10500.0 {
             self.each.sort_by(f64::total_cmp); self.waits.sort_by(f64::total_cmp);
@@ -162,7 +165,7 @@ impl Bench {
             return true;
         }
         if t > self.next && turns >= 0 {
-            self.next = t + 250.0; self.old = turns;
+            self.next = t + 150.0; self.old = turns;
             let k = self.keys[self.left as usize];
             self.left = !self.left; self.press = ms();
             w.post(&format!("d{k}")); w.post(&format!("u{k}"));

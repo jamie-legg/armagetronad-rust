@@ -52,8 +52,7 @@ Measured on 23 December 2026 on one PC (RTX 3090, i9-10900K, Windows 11), three 
 | Graphics card busy at 240 frames a second, both at 210 MHz | 17 to 21% | 24 to 35% |
 
 **Lag.** On a test line of 105 ms both clients show other riders equally far behind (the lag-o-meter's size: 75 and 73 ms of travel), as that is
-the way from the server to you. A turn leaves 0.2 ms after the key, in the original 3.2 ms (both at 240 frames a second). One thing differs
-on purpose: a turn is sent a second time in the next packet, about 17 ms later, so a lost packet delays it by that much and not by
+the way from the server to you. One thing differs on purpose: a turn is sent a second time in the next packet, about 17 ms later, so a lost packet delays it by that much and not by
 the 175 ms both needed to notice the loss. The copy has the same message number, so the server uses only the first to arrive.
 
 Plugins made the program bigger: it was 1.65 MB before them. Its speed did not change.

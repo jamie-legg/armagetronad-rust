@@ -6,11 +6,28 @@ const DEFAULTS: &str = include_str!("defaults.cfg");
 pub struct Cfg { v: HashMap<String, String>, pub binds: Vec<(u16, String)>, pub logins: Vec<crate::login::Kept> }
 
 fn line(l: &str) -> Option<(&str, String)> {
-    let l = l.trim();
+    let l = l.trim_start();
     if l.is_empty() || l.starts_with('#') { return None }
     let (k, v) = l.split_once(char::is_whitespace).unwrap_or((l, ""));
-    // the original writes spaces as "\ "
-    Some((k, v.trim().replace("\\ ", " ").replace("\\\\", "\\")))
+    Some((k, read(v)))
+}
+/// A value as the original writes it: a backslash before each space, quote and backslash of the text (tString.cpp).
+fn read(v: &str) -> String {
+    let (mut o, mut keep) = (String::new(), 0);
+    let mut c = v.trim_start().chars();
+    while let Some(x) = c.next() {
+        if x != '\\' { o.push(x); if !x.is_whitespace() { keep = o.len() } continue }
+        match c.next() { Some('n') => o.push('\n'), Some(x @ (' ' | '"' | '\'' | '\\')) => o.push(x), Some(x) => { o.push('\\'); o.push(x) } None => o.push('\\') }
+        keep = o.len();
+    }
+    // spaces behind the value are only layout, unless they were written as text
+    o.truncate(keep);
+    o
+}
+fn write(v: &str) -> String {
+    let mut o = String::new();
+    for c in v.chars() { match c { '\n' => o += "\\n", ' ' | '"' | '\'' | '\\' => { o.push('\\'); o.push(c) } c => o.push(c) } }
+    o
 }
 /// Names that hold text of their own and are kept although they have no default.
 fn open_name(k: &str) -> bool { ["INSTANT_CHAT_STRING_1_", "FRIEND_", "BOOKMARK_"].iter().any(|p| k.starts_with(p)) }
@@ -30,12 +47,18 @@ impl Cfg {
         let mut c = Cfg::new();
         let own = std::fs::read(Self::path());
         let first = own.is_err();
-        let text = own.ok().or_else(|| std::fs::read(PathBuf::from(std::env::var_os("APPDATA")?).join("Armagetron Experimental/config/user_3_1_utf8.cfg")).ok());
-        if let Some(t) = text {
-            c.apply(&String::from_utf8_lossy(&t));
+        let theirs = std::env::var_os("APPDATA").and_then(|d| std::fs::read(PathBuf::from(d).join("Armagetron Experimental/config/user_3_1_utf8.cfg")).ok());
+        if let Some(t) = own.as_ref().ok().or(theirs.as_ref()) {
+            let t = String::from_utf8_lossy(t);
+            c.apply(&t);
             // passwords kept by another client stay with it
-            if !first { c.logins = String::from_utf8_lossy(&t).lines().filter_map(crate::login::Kept::read).collect() }
+            if !first { c.logins = t.lines().filter_map(crate::login::Kept::read).collect() }
             if first { for (k, v) in [("FULLSCREEN", "0")] { c.set(k, v) } }
+        }
+        // versions before this one misread some of the keys' texts
+        if !c.b("KEYS_IMPORTED") {
+            if let Some(t) = theirs { c.keys(&String::from_utf8_lossy(&t)) }
+            c.set("KEYS_IMPORTED", "1");
         }
         c.binds = crate::binds::complete(std::mem::take(&mut c.binds));
         // the camera is not in that file: Experimental reads it from its folder at every start
@@ -46,6 +69,16 @@ impl Cfg {
             }
         }
         c
+    }
+    /// Repairs what versions before this one made of Experimental's keys, and leaves alone what was changed since:
+    /// a key for the view nobody asked for, and instant chats with a space or quote at the wrong place.
+    fn keys(&mut self, t: &str) {
+        let theirs: Vec<_> = t.lines().filter_map(crate::binds::read).collect();
+        self.binds.retain(|b| b.0 != 0x2E || b.1 != "SWITCH_VIEW" || theirs.contains(b));
+        for l in t.lines().map(str::trim_start).filter(|l| l.starts_with("INSTANT_CHAT_STRING_1_")) {
+            let (k, v) = l.split_once(char::is_whitespace).unwrap_or((l, ""));
+            if self.s(k) == v.trim().replace("\\ ", " ").replace("\\\\", "\\") { self.set(k, &read(v)) }
+        }
     }
     /// Takes the camera's settings and the floor's colour, and nothing else, out of a settings file.
     fn camera(&mut self, t: &str) {
@@ -72,7 +105,7 @@ impl Cfg {
         k.sort();
         let base = Cfg::new();
         // names with a dot are notes of an open menu
-        for (k, v) in k { if !k.starts_with('.') && !(v.is_empty() && !base.has(k)) { o += &format!("{k} {}\n", v.replace('\\', "\\\\")) } }
+        for (k, v) in k { if !k.starts_with('.') && !(v.is_empty() && !base.has(k)) { o += &format!("{k} {}\n", write(v)) } }
         for (c, a) in &self.binds { o += &format!("KEYBOARD SCANCODE_{} PLAYER_BIND {a} 1\n", crate::binds::name(*c)) }
         for p in self.logins.iter().filter(|p| p.save) { o += &p.line() }
         let _ = std::fs::write(Self::path(), o);
@@ -112,6 +145,22 @@ mod tests {
         assert_eq!((c.s("PLAYER_1"), c.i("START_FOV_1"), u), ("a b", 85, vec!["ADMIN_PASS".to_string()]));
         assert_eq!(c.binds, vec![(0x24, "CYCLE_TURN_RIGHT".to_string())]);
         assert!(!c.has("ADMIN_PASS"));
+    }
+    #[test] fn texts_keep_their_spaces_and_quotes() {
+        // a space at the end is sent with the text; a lone backslash there would open the chat line instead
+        for (l, v) in [(r"hi\ all\ ", "hi all "), (r"it\'s", "it's"), (r#"\"a\"  "#, "\"a\""), (r"open\\", "open\\"), (r"x\ty", r"x\ty"), (r"a\nb", "a\nb"), ("", "")] { assert_eq!(read(l), v, "{l}"); assert_eq!(read(&write(v)), v) }
+    }
+    #[test] fn repairs_the_keys_and_nothing_else() {
+        let theirs = "KEYBOARD SCANCODE_J PLAYER_BIND CYCLE_TURN_RIGHT 1\nINSTANT_CHAT_STRING_1_4 hi\\ you\\ \nINSTANT_CHAT_STRING_1_5 it\\'s\nINSTANT_CHAT_STRING_1_6 theirs\n";
+        let mut c = Cfg::new();
+        // as the version before wrote it, then with a key and a text changed by the player
+        c.apply("KEYBOARD SCANCODE_J PLAYER_BIND CYCLE_TURN_RIGHT 1\nKEYBOARD SCANCODE_A PLAYER_BIND GLANCE_LEFT 1\nKEYBOARD SCANCODE_C PLAYER_BIND SWITCH_VIEW 1\nINSTANT_CHAT_STRING_1_4 hi you\\\\\nINSTANT_CHAT_STRING_1_5 it\\\\'s\nINSTANT_CHAT_STRING_1_6 mine\n");
+        c.keys(theirs);
+        assert_eq!(c.binds, vec![(0x24, "CYCLE_TURN_RIGHT".to_string()), (0x1E, "GLANCE_LEFT".to_string())]);
+        assert_eq!([4, 5, 6].map(|n| c.s(&format!("INSTANT_CHAT_STRING_1_{n}")).to_string()), ["hi you ", "it's", "mine"]);
+        c.binds.push((0x2E, "SWITCH_VIEW".into()));
+        c.keys("KEYBOARD SCANCODE_C PLAYER_BIND SWITCH_VIEW 1\n");
+        assert_eq!(c.binds.len(), 3);
     }
     #[test] fn takes_the_camera_as_the_original_reads_it() {
         let mut c = Cfg::new();

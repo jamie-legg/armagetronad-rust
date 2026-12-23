@@ -37,7 +37,7 @@ impl Mine {
 struct Sent { id: u16, desc: u16, data: Vec<u16>, first: f64, last: f64 }
 
 #[derive(Default, Clone, Copy, Debug)]
-pub struct Stats { pub syncs: u32, pub worst_fix: f64, pub sum_fix: f64, pub turns: u32, pub walls: u32, pub rounds: u32, pub resent: u32, pub deaths: u32 }
+pub struct Stats { pub syncs: u32, pub worst_fix: f64, pub sum_fix: f64, pub turns: u32, pub walls: u32, pub rounds: u32, pub resent: u32, pub deaths: u32, pub holes: u32, pub foreseen: u32 }
 
 pub struct Client {
     sock: UdpSocket, addr: SocketAddr, t0: Instant,
@@ -45,7 +45,7 @@ pub struct Client {
     unacked: Vec<Sent>, acks: Vec<u16>, high: u16, recent: VecDeque<u16>, packet: Vec<u16>,
     pub ping: f64, pvar: f64,
     ids: VecDeque<u16>, asked: f64,
-    state: u16, state_next: u16, clock: Option<(f64, f64)>, fetching: Option<Receiver<Result<String, String>>>,
+    state: u16, state_next: u16, clock: Option<(f64, f64)>, synced: Option<f64>, count: i32, fetching: Option<Receiver<Result<String, String>>>,
     pub players: BTreeMap<u16, Player>, pub teams: BTreeMap<u16, Team>, pub zones: Vec<Zone>,
     kinds: BTreeMap<u16, u16>, sync_ids: BTreeMap<u16, u16>, walls: BTreeMap<u16, NetWall>, wall_holes: BTreeMap<u16, Vec<Hole>>, dests: VecDeque<Dest>,
     pub my_player: u16, pub name: String, pub color: [u16; 3],
@@ -102,7 +102,7 @@ impl Client {
             sock, addr, t0: Instant::now(), phase: Phase::Login, me: 0, next_id: 17, last_rx: 0.0, last_login: -1.0, start: 0.0,
             salt: std::array::from_fn(|_| r.u() as u16),
             unacked: vec![], acks: vec![], high: 0, recent: VecDeque::new(), packet: vec![], ping: 0.1, pvar: 0.05,
-            ids: VecDeque::new(), asked: -9.0, state: 0, state_next: 0, clock: None, fetching: None,
+            ids: VecDeque::new(), asked: -9.0, state: 0, state_next: 0, clock: None, synced: None, count: 0, fetching: None,
             players: BTreeMap::new(), teams: BTreeMap::new(), zones: vec![], kinds: BTreeMap::new(), sync_ids: BTreeMap::new(), walls: BTreeMap::new(),
             wall_holes: BTreeMap::new(), dests: VecDeque::new(), my_player: 0, name: name.into(), color,
             out: vec![], team_name: String::new(), spectator: false, chatting: false, told: String::new(), tail: String::new(), list: None, world: World::new(Settings::default()), stats: Stats::default(),
@@ -322,7 +322,7 @@ impl Client {
     pub fn kick(&mut self, id: u16) { self.send(231, vec![id]); }
     fn ask_ids(&mut self) { self.asked = self.real(); self.send(21, vec![40]); }
     fn clear_objects(&mut self) {
-        self.players.clear(); self.teams.clear(); self.sync_ids.clear(); self.kinds.clear(); self.my_player = 0; self.told_user = None; self.muted.clear(); self.clock = None;
+        self.players.clear(); self.teams.clear(); self.sync_ids.clear(); self.kinds.clear(); self.my_player = 0; self.told_user = None; self.muted.clear(); self.clock = None; self.synced = None;
         self.state = 0; self.state_next = 0; self.clear_round();
     }
     fn clear_round(&mut self) { self.world.cyc.clear(); self.zones.clear(); self.walls.clear(); self.wall_holes.clear(); self.dests.clear() }
@@ -421,6 +421,13 @@ impl Client {
         }
         self.ticks.add(v, 1.0 / bad);
     }
+    /// Whether our clock is good enough to be shown; after ten seconds it has to be (eTimer.cpp).
+    fn synced(&mut self) -> bool {
+        let (t, Some((off, _))) = (self.real(), self.clock) else { return false };
+        let from = *self.synced.get_or_insert(t);
+        if t - from > 10.0 || self.ticks.doubt() < 0.01 && (self.base + self.ticks.mean() - off).abs() < 0.01 { self.synced = Some(f64::MIN) }
+        self.synced == Some(f64::MIN)
+    }
     /// Moves our clock towards the server's, a little every frame.
     fn pace(&mut self, dt: f64) {
         let t = self.real();
@@ -463,6 +470,7 @@ impl Client {
             if w.done || w.prelim || !w.grid { continue }
             let Some(c) = self.world.cyc.iter_mut().find(|c| c.id == w.cycle) else { continue };
             w.done = true; fresh += 1;
+            let new = !c.segs.iter().any(|s| s.net == id);
             let d1 = w.d0 + (w.end - w.beg).len();
             let mut keep = Vec::with_capacity(c.segs.len() + 1);
             for s in c.segs.drain(..) {
@@ -475,6 +483,10 @@ impl Client {
             keep.push(Seg { a: w.beg, b: w.end, d0: w.d0, d1, t0: w.t0, t1: w.t1, net: id });
             c.segs = keep;
             if let Some(h) = self.wall_holes.get(&id) {
+                // holes a wall already has when it is finished are those we had to make ourselves
+                let early = |h: &&Hole| new && h.d1 - h.d0 > 0.1;
+                self.stats.holes += h.iter().filter(early).count() as u32;
+                self.stats.foreseen += h.iter().filter(early).filter(|h| { let m = 0.5 * (h.d0 + h.d1); c.holes.iter().any(|x| x.d0 <= m && m <= x.d1) }).count() as u32;
                 c.holes.retain(|x| x.d1 < w.d0 - 0.01 || x.d0 > d1 + 0.01);
                 c.holes.extend(h);
             }
@@ -638,6 +650,9 @@ impl Client {
         }
         let now = self.now();
         if self.state != 50 || self.clock.is_none() { return }
+        // the seconds before the start (gGame.cpp, GameLoop)
+        let cd = (-now).floor() as i32 + 1;
+        if (0..4).contains(&cd) && cd != self.count && self.synced() { self.count = cd; self.out.push(Say::Center(cd.to_string(), 0.0)) }
         let mine = self.mine();
         for i in 0..self.world.cyc.len() {
             if Some(i) == mine {

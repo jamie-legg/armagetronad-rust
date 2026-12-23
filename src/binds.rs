@@ -41,12 +41,11 @@ pub fn read(l: &str) -> Option<(u16, String)> {
     let k = key.strip_prefix("SCANCODE_")?;
     Some((code(k).or_else(|| k.parse().ok())?, what.into()))
 }
-/// Without both turn keys the base set is used; keys it leaves free get the original's own defaults.
+/// Without both turn keys the base set is used. Otherwise the keys stay as they are, as in the original.
 pub fn complete(mut b: Binds) -> Binds {
     let base: Binds = BASE.split(',').filter_map(|b| b.split_once(' ')).filter_map(|(k, a)| Some((code(k)?, a.to_string()))).collect();
     let has = |b: &Binds, a: &str| b.iter().any(|x| x.1 == a);
     if !has(&b, "CYCLE_TURN_LEFT") || !has(&b, "CYCLE_TURN_RIGHT") { return base }
-    for (k, a) in base { if !has(&b, &a) && !b.iter().any(|x| x.0 == k) { b.push((k, a)) } }
     // there must always be a way to the menu
     if !b.iter().any(|x| x.0 == 1) { b.push((1, "INGAME_MENU".into())) }
     b
@@ -58,6 +57,12 @@ mod tests {
         assert_eq!(read(" KEYBOARD   SCANCODE_F2 PLAYER_BIND INSTANT_CHAT_2 1"), Some((0x3C, "INSTANT_CHAT_2".into())));
         assert_eq!(read("KEYBOARD SCANCODE_; PLAYER_BIND GLANCE_RIGHT 1").unwrap().0, 0x27);
         assert_eq!(read("KEYBOARD SCANCODE_J PLAYER_BIND CYCLE_TURN_RIGHT 2"), None);
+    }
+    #[test] fn keys_of_the_player_stay_as_they_are() {
+        let own: Binds = [(0x1F, "CYCLE_TURN_LEFT"), (0x24, "CYCLE_TURN_RIGHT"), (1, "INGAME_MENU")].map(|(k, a)| (k, a.to_string())).into();
+        assert_eq!(complete(own.clone()), own);
+        assert_eq!(complete(own[..2].to_vec()), own);
+        assert_eq!(complete(own[..1].to_vec()).len(), 27);
     }
     #[test] fn every_key_name_reads_back() {
         for b in complete(vec![]) { assert!(known(&b.1), "{}", b.1); assert_eq!(code(&name(b.0)), Some(b.0)); }

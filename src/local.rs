@@ -116,8 +116,10 @@ impl Local {
     }
     fn start(&mut self, cfg: &mut Cfg) {
         self.setup(cfg);
-        self.games += 1; self.clock = if cfg.i("SP_FINISH_TYPE") == 0 { -0.8 } else { -4.0 };
-        self.next_look = self.clock; self.last_death = -100.0; self.winner = false; self.champion = false; self.speed = 1.0; self.count = 9;
+        // express rounds start at once: the original means 0.8 s, but divides whole numbers (gGame.cpp, init_game_camera)
+        let express = cfg.i("SP_FINISH_TYPE") == 0;
+        self.games += 1; self.clock = if express { 0.0 } else { -4.0 };
+        self.next_look = self.clock; self.last_death = -100.0; self.winner = false; self.champion = false; self.speed = 1.0; self.count = if express { 0 } else { 9 };
         let w = &mut self.world;
         w.cyc.clear();
         if !map::load(w, &self.map) { map::load(w, map::SQUARE); }

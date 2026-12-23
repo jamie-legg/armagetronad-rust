@@ -342,7 +342,8 @@ impl App {
     }
 
     fn input(&mut self, i: In) {
-        if let (In::Char(_), true) = (&i, std::mem::take(&mut self.eat)) { return }
+        // a key's character follows right behind it; what an earlier key left to drop is over
+        if let (In::Char(_) | In::Key(_, _, true), true) = (&i, std::mem::take(&mut self.eat)) { if matches!(i, In::Char(_)) { return } }
         match i {
             In::Close => self.quit = true,
             // the original's way out, from anywhere
@@ -359,7 +360,6 @@ impl App {
         if let Some(b) = self.browser.as_mut().filter(|_| self.ui.page.is_none()) {
             match b.key(k, c, &mut self.cfg) {
                 Some(s) if s == "close" => self.browser = None,
-                Some(s) if s == "host" => self.ui.page = Some(Page { title: t("network_master_start"), text: "Hosting a game is not part of this client. Start an Armagetron Advanced server and join it here.".into(), from: 0 }),
                 Some(s) => if let Some(a) = s.strip_prefix("connect ") { let a = a.to_string(); self.join(&a) },
                 None => {}
             }

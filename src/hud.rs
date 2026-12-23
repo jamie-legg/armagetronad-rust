@@ -152,7 +152,7 @@ impl Renderer {
             let stay = k.w.set.walls_stay;
             let a = if c.alive || stay < 0.0 { 1.0 } else { 1.0 - 2.0 * (since - stay) };
             let col = |a: f64| [c.color[0], c.color[1], c.color[2], a.min(1.0) as f32];
-            if a > 0.0 { for (p, q, ..) in pieces(k.w, i, if c.alive { k.now } else { c.death_time.min(k.now) }) { self.line(at(p), at(q), col(a), col(a), false) } }
+            if a > 0.0 { for (p, q, ..) in pieces(k.w, i, k.now) { self.line(at(p), at(q), col(a), col(a), false) } }
             let a = if c.alive { 1.0 } else { 1.0 - 2.0 * since };
             if a > 0.0 {
                 let (p, cs) = (at(c.pos), 5.0 / (0.25 * sw));

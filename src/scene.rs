@@ -52,10 +52,10 @@ impl Body {
     }
 }
 
-/// Standing wall parts without their holes: ends and distances. `back` shortens the newest one.
+/// Standing wall parts without their holes: ends and distances. A dead rider's keep the length they had.
 pub fn pieces(w: &World, i: usize, now: f64) -> Vec<(V2, V2, f64, f64)> {
     let c = &w.cyc[i];
-    let (lo, hi) = c.live_range(&w.set, now);
+    let (lo, hi) = c.live_range(&w.set, if c.alive { now } else { c.death_time.min(now) });
     let mut v = vec![];
     if lo > hi { return v }
     for (a, b, d0, d1) in c.segs.iter().map(|s| (s.a, s.b, s.d0, s.d1)).chain([(c.tail, c.pos + c.offset, c.tail_dist, c.dist)]) {
@@ -204,8 +204,7 @@ impl Renderer {
         let lean = v2(b.dir.y, -b.dir.x);
         let mut quads: Vec<([[f32; 5]; 4], [C4; 4])> = vec![];
         let mut edge: Vec<([f32; 3], [f32; 3], C4, C4)> = vec![];
-        let parts = if !c.alive { let (lo, _) = c.live_range(&k.w.set, c.death_time.min(k.now)); let mut w = pieces(k.w, i, c.death_time); w.retain(|p| p.3 > lo); w } else { pieces(k.w, i, k.now) };
-        for (p, q, d0, d1) in parts {
+        for (p, q, d0, d1) in pieces(k.w, i, k.now) {
             let s = shade(q - p);
             let tint = col.map(|x| x * s);
             let (t0, t1) = (d0 / 2.5, d1 / 2.5);

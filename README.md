@@ -25,7 +25,9 @@ that file once you store one. Passwords stored by another client are not taken o
 - `screenshots/`: made by the screenshot key.
 
 ## Not in it
-Players 2 to 4 and split screen, hosting a game, moviepack, other languages, subcultures, first setup, tooltips,
+Left out on purpose: split screen with players 2 to 4, and hosting a game for others. Riding alone against computer riders stays.
+
+Not there (yet): moviepack, other languages, subcultures, first setup, tooltips,
 recordings, controllers, the output rate setting, downloading a server's settings and config files, Linux and Mac.
 Screen settings that no longer do anything (colour depth, Z buffer, check errors, resolution switching) are left out of the menu.
 The computer riders carry the original names and colours but think with simpler rules of their own.

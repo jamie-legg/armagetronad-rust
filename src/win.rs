@@ -77,6 +77,8 @@ extern "system" fn proc_(h: H, m: u32, w: usize, l: isize) -> isize {
         0x10 => { push(In::Close); return 0 }                                   // WM_CLOSE
         0x100 | 0x104 => { if l & (1 << 30) == 0 { push(In::Key(w as u32, code, true)) } if m == 0x100 || w == 0x79 || w == 13 { return 0 } }
         0x101 | 0x105 => push(In::Key(w as u32, code, false)),
+        // the menus repeat a held key themselves
+        0x102 if l & (1 << 30) != 0 => return 0,
         0x102 => { if let Some(c) = char::from_u32(w as u32) { push(In::Char(c)) } return 0 }
         0x201 | 0x202 => button(1, m == 0x201),
         0x204 | 0x205 => button(3, m == 0x204),

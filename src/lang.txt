@@ -322,8 +322,6 @@ network_master_connecting	Connecting to \1...\n
 network_master_downgrage	Server is outdated
 network_master_filter	Search:
 network_master_full	Full
-network_master_host_inet_help	This will start a network game on your computer and announce it on the internet.
-network_master_host_lan_help	This will start a network game that is only visible from your LAN.
 network_master_noserver	Sorry, no server found :-(
 network_master_ping	Ping
 network_master_players	Players:
@@ -332,15 +330,14 @@ network_master_polling	Polling...
 network_master_score	Score
 network_master_serverinfo	Version: \1\nURI    : \2\nOptions: \3\n
 network_master_servername	Server Name
-network_master_start	Host Game
 network_master_unknown	Unknown Server
 network_master_unreachable	Unreachable
 network_master_upgrage	Upgrade needed
 network_master_users	Users
-network_menu_help	This joins or creates a network multiplayer game.
-network_menu_internet_help	Connect to an internet server or start one.
+network_menu_help	This joins a network multiplayer game.
+network_menu_internet_help	Connect to an internet server.
 network_menu_internet_text	Online Multiplayer
-network_menu_lan_help	Connect to a server on your local network or start a server.
+network_menu_lan_help	Connect to a server on your local network.
 network_menu_lan_text	LAN Multiplayer
 network_menu_text	Multiplayer
 network_opts_axesindicator_help	The axes indicator is meant to show the directions the cycle can turn to as lines going out from the cycle. Good on servers with changing configs so you know what to expect before you turn.

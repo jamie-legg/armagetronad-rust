@@ -65,7 +65,7 @@ impl Cycle {
         let mut lo = f64::MIN;
         if s.walls_length > 0.0 {
             let mut len = s.walls_length - self.rubber * s.rubber_wall_shrink;
-            if s.dist_shrink != 0.0 && self.dist > s.dist_shrink_off { len -= (self.dist - s.dist_shrink_off) * s.dist_shrink; }
+            len -= (s.dist_shrink_off - self.dist).max(0.0) * s.dist_shrink;
             let ahead = if self.alive { self.speed() * (t - self.time).clamp(-1.0, 1.0) } else { 0.0 };
             lo = self.dist + ahead - len.max(0.0);
         }
@@ -415,21 +415,26 @@ impl World {
         c.alive = false; c.death_time = c.time;
         let (p, col, t) = (c.pos, c.color, c.time);
         self.ev.push(Ev::Crash(p, col));
-        if self.cyc[i].remote || r <= 0.0 { return }
-        // the explosion eats the walls around it
+        if r <= 0.0 { return }
+        // the explosion eats the walls around it, growing for a moment (gExplosion.cpp). A server tells us
+        // about the holes in finished walls only: those in a line still being drawn are ours to make
         for c in &mut self.cyc {
-            let tail = Seg { a: c.tail, b: c.pos, d0: c.tail_dist, d1: c.dist, t0: 0.0, t1: 0.0, net: 0 };
-            for s in c.segs.iter().chain(std::iter::once(&tail)) {
+            let tail = Seg { a: c.tail, b: c.pos, d0: c.tail_dist, d1: c.dist, t0: c.tail_time, t1: c.time, net: 0 };
+            for s in c.segs.iter().chain(std::iter::once(&tail)).filter(|s| s.net == 0) {
                 let e = s.b - s.a;
                 let l = e.len();
                 if l < 1e-9 { continue }
                 let u = e * (1.0 / l);
                 let m = (p - s.a).dot(u);
-                let q = r * r - ((p - s.a) - u * m).dot((p - s.a) - u * m);
-                if q <= 0.0 { continue }
-                let h = q.sqrt();
-                let (a, b) = ((m - h).max(0.0), (m + h).min(l));
-                if a < b { let k = (s.d1 - s.d0) / l; c.holes.push(Hole { d0: s.d0 + a * k - 1e-6, d1: s.d0 + b * k + 1e-6, time: t }) }
+                let off = ((p - s.a) - u * m).dot((p - s.a) - u * m);
+                for n in 1..=5 {
+                    let (q, t) = (r * r * n as f64 / 5.0 - off, t + 0.04 * (n - 1) as f64);
+                    if q <= 0.0 { continue }
+                    // what is built later stands
+                    let old = if t < s.t1 { l * (t - s.t0) / (s.t1 - s.t0) } else { l };
+                    let (a, b) = ((m - q.sqrt()).max(0.0), (m + q.sqrt()).min(old));
+                    if a < b { let k = (s.d1 - s.d0) / l; c.holes.push(Hole { d0: s.d0 + a * k - 1e-6, d1: s.d0 + b * k + 1e-6, time: t }) }
+                }
             }
         }
     }
@@ -533,6 +538,29 @@ mod tests {
         let t = w.cyc[j].time;
         assert!(w.ray(9, v2(110.0, 190.0), v2(0.0, 1.0), 20.0, t).is_none());
         assert!(w.ray(9, v2(230.0, 190.0), v2(0.0, 1.0), 20.0, t).is_some());
+    }
+    #[test] fn an_explosion_opens_a_line_still_being_drawn() {
+        let mut w = world(); w.set.explosion = 2.0;
+        // a server's riders: one straight on, one that ends beside its line
+        let (a, b) = (w.add(Cycle::new(v2(100.0, 200.0), v2(1.0, 0.0), 0.0, 30.0)), w.add(Cycle::new(v2(150.0, 100.0), v2(0.0, 1.0), 0.0, 30.0)));
+        for i in [a, b] { w.cyc[i].remote = true }
+        w.set.accel = 0.0; w.set.accel_enemy = 0.0;
+        w.coast(a, 4.0); w.coast(b, 3.3);
+        let at = w.cyc[b].pos;
+        w.die(b);
+        assert!((at.y - 199.0).abs() < 0.2, "{}", at.y);
+        let open = |x: f64, t: f64| w.ray(9, v2(x, 195.0), v2(0.0, 1.0), 10.0, t).is_none();
+        assert!(!open(150.0, 3.29) && open(150.0, 3.31) == false && open(150.0, 3.5) && open(151.5, 3.5) && !open(152.5, 3.5));
+        // the same gap is there to be seen
+        let gap = crate::scene::pieces(&w, a, 4.0);
+        assert!(gap.len() == 2 && gap[1].2 - gap[0].3 > 3.0, "{gap:?}");
+    }
+    #[test] fn walls_grow_up_to_the_offset() {
+        let mut c = Cycle::new(v2(0.0, 0.0), v2(1.0, 0.0), 0.0, 30.0);
+        let mut s = Settings { walls_length: 400.0, dist_shrink: 1.0, dist_shrink_off: 300.0, ..Default::default() };
+        c.dist = 500.0; assert_eq!(c.live_range(&s, 0.0).0, 100.0);
+        c.dist = 200.0; assert_eq!(c.live_range(&s, 0.0).0, -100.0);
+        s.dist_shrink = 0.0; assert_eq!(c.live_range(&s, 0.0).0, -200.0);
     }
     #[test] fn brake_runs_dry() {
         let mut w = world(); let i = w.add(Cycle::new(v2(250.0, 10.0), v2(0.0, 1.0), 0.0, 30.0));

@@ -111,7 +111,7 @@ impl Browser {
         if !fresh.is_empty() { self.give(fresh); self.sort(cfg) }
     }
     fn sort(&mut self, cfg: &Cfg) {
-        let keep = self.m.sel.checked_sub(2).and_then(|i| self.show.get(i)).copied();
+        let keep = self.m.sel.checked_sub(1).and_then(|i| self.show.get(i)).copied();
         self.sorted = self.now();
         let find = self.find.to_lowercase();
         let pals: Vec<String> = (1..=10).map(|i| cfg.s(&format!("FRIEND_{i}")).to_string()).filter(|s| !s.is_empty()).collect();
@@ -125,9 +125,9 @@ impl Browser {
         let key = self.key;
         self.show.sort_by(|x, y| { let (p, q) = (&a[*x], &a[*y]); let rank = |s: &Server| s.dead() as u8 * 2 + s.polling() as u8;
             rank(p).cmp(&rank(q)).then(match key { 0 => plain(&p.name).to_lowercase().cmp(&plain(&q.name).to_lowercase()), 1 => p.ping.total_cmp(&q.ping), 2 => q.users.cmp(&p.users), _ => q.score.cmp(&p.score) }) });
-        while self.m.items.len() < self.show.len().max(1) + 2 { self.m.add(Kind::Note, String::new(), String::new()) }
-        self.m.items.truncate(self.show.len().max(1) + 2);
-        if let Some(k) = keep.and_then(|k| self.show.iter().position(|i| *i == k)) { self.m.sel = k + 2 }
+        while self.m.items.len() < self.show.len().max(1) + 1 { self.m.add(Kind::Note, String::new(), String::new()) }
+        self.m.items.truncate(self.show.len().max(1) + 1);
+        if let Some(k) = keep.and_then(|k| self.show.iter().position(|i| *i == k)) { self.m.sel = k + 1 }
         self.m.sel = self.m.sel.min(self.m.items.len() - 1);
     }
     pub fn up(&mut self) { self.rep = None }
@@ -136,7 +136,7 @@ impl Browser {
         let now = self.now();
         if let Some((k, c, at, rate)) = self.rep { if now >= at { self.act(k, c, cfg); self.rep = Some((k, c, now + rate, (rate * 0.71).max(0.05))) } }
     }
-    /// The answer is `connect ADDRESS`, `host`, or `close`.
+    /// The answer is `connect ADDRESS` or `close`.
     pub fn key(&mut self, k: u32, c: char, cfg: &mut Cfg) -> Option<String> {
         if k == 0 && self.m.sel == 0 || matches!(k, 8 | 0x21 | 0x22 | 0x25..=0x28 | 0x2E) { self.rep = Some((k, c, self.now() + 0.2, 0.2 * 0.71)) } else if k == 13 || k == 27 { self.rep = None }
         self.act(k, c, cfg)
@@ -144,7 +144,7 @@ impl Browser {
     fn act(&mut self, k: u32, c: char, cfg: &mut Cfg) -> Option<String> {
         self.last_key = self.now();
         let n = self.m.items.len();
-        let on = self.m.sel.checked_sub(2).and_then(|i| self.show.get(i)).copied();
+        let on = self.m.sel.checked_sub(1).and_then(|i| self.show.get(i)).copied();
         let mut find: Vec<char> = self.find.chars().collect();
         let text = self.m.sel == 0;
         match k {
@@ -159,7 +159,7 @@ impl Browser {
             0x25 | 0x27 => { self.key = (self.key + if k == 0x25 { 3 } else { 1 }) % 4; self.sort(cfg) }
             0x24 => self.m.sel = 0,
             0x23 => self.m.sel = n - 1,
-            13 => return match (self.m.sel, on) { (1, _) => Some("host".into()), (_, Some(i)) => Some(format!("connect {}", self.all[i].addr)), _ => None },
+            13 => return on.map(|i| format!("connect {}", self.all[i].addr)),
             8 if text => if self.m.cur > 0 { self.m.cur -= 1; find.remove(self.m.cur); self.find = find.iter().collect(); self.sort(cfg) },
             0x2E if text => if self.m.cur < find.len() { find.remove(self.m.cur); self.find = find.iter().collect(); self.sort(cfg) },
             _ if text => if c >= ' ' && (c as u32) < 256 && find.len() < 64 { find.insert(self.m.cur, c); self.m.cur += 1; self.find = find.iter().collect(); self.sort(cfg) },
@@ -204,8 +204,7 @@ impl Browser {
                     let cur = on.then_some((if frame & 32 != 0 { 2 } else { 1 }, self.m.cur));
                     r.text((l.chars().count() + 1) as f32 * 0.018 - 0.9, y, 0.025 * asp, 0.05, &self.find.clone(), -1, c, cur, Codes::Use);
                 }
-                1 => row(r, y, c, &t("network_master_start"), "", "", ""),
-                _ => match self.show.get(i - 2).map(|k| &self.all[*k]) {
+                _ => match self.show.get(i - 1).map(|k| &self.all[*k]) {
                     None => row(r, y, c, &t(if self.list.is_some() { "network_master_polling" } else { "network_master_noserver" }), "", "", ""),
                     Some(s) => {
                         let (score, mut users, mut ping) = if s.polling() { (t("network_master_polling"), String::new(), String::new()) } else if s.dead() { (t("network_master_unreachable"), String::new(), String::new()) }
@@ -222,7 +221,7 @@ impl Browser {
         self.want = -0.9;
         if self.m.sel == 0 { return }
         let mut o = String::new();
-        if let Some(s) = self.m.sel.checked_sub(2).and_then(|i| self.show.get(i)).map(|k| &self.all[*k]) {
+        if let Some(s) = self.m.sel.checked_sub(1).and_then(|i| self.show.get(i)).map(|k| &self.all[*k]) {
             let names = s.names.split('\n').filter(|n| !n.is_empty()).collect::<Vec<_>>().join("0xffffff, ");
             o += &format!("{} {}\n0xffffff", t("network_master_players"), if names.is_empty() { t("network_master_players_empty") } else { names });
             o += &say("network_master_serverinfo", &[&s.release, &(s.url.clone() + "0xffffff"), &s.options]);
@@ -232,7 +231,7 @@ impl Browser {
         let a = (self.now() - self.last_key).clamp(0.0, 1.0) as f32;
         if !o.is_empty() { r.write(&mut f, "0xRESETT\n", Codes::Use) }
         f.alpha = a;
-        r.write(&mut f, &t(if self.m.sel == 1 { if self.lan.is_some() { "network_master_host_lan_help" } else { "network_master_host_inet_help" } } else { "network_master_browserhelp" }), Codes::Use);
+        r.write(&mut f, &t("network_master_browserhelp"), Codes::Use);
         let space = f.top - f.bottom() + f.ch;
         self.want = ((-0.85 + space - 0.15) / 0.6).clamp(-0.9, 0.25);
     }
@@ -267,7 +266,7 @@ mod tests {
         assert_eq!(b.show.len(), 2);
         for k in "4535".chars() { b.key(k as u32, k, &mut c); }
         assert_eq!(b.show.len(), 1);
-        b.key(0x28, '\0', &mut c); b.key(0x28, '\0', &mut c);
+        b.key(0x28, '\0', &mut c);
         assert_eq!(b.key(13, '\0', &mut c), Some("connect 10.0.0.2:4535".into()));
     }
 }

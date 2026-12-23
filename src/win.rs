@@ -61,7 +61,7 @@ pub type H = *mut c_void;
 }
 pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
-pub enum In { Key(u32, u16, bool), Char(char), Close, Blur, /// the mouse, from the bottom at -1 to the top at 1; only while a plugin wants it in the menus
+pub enum In { Key(u32, u16, bool), Char(char), Close, Blur, Focus, /// the mouse, from the bottom at -1 to the top at 1; only while a plugin wants it in the menus
     Mouse(f32) }
 use std::cell::RefCell;
 thread_local! { static SHIFT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
@@ -93,6 +93,7 @@ extern "system" fn proc_(h: H, m: u32, w: usize, l: isize) -> isize {
         0x20A => { let n = if (w >> 16) as i16 > 0 { 4 } else { 5 }; button(n, true); button(n, false) }
         0x106 if w == 13 => return 0,
         8 => push(In::Blur),
+        7 => push(In::Focus),
         0x14 => return 1,
         _ => {}
     }
@@ -134,12 +135,14 @@ impl Window {
         INPUT.with(|q| std::mem::take(&mut *q.borrow_mut()))
     }
     pub fn post(&self, k: &str) {
+        // without this mark a release would write its letter again
+        const UP: isize = 0xC000_0000;
         let (kind, rest) = k.split_at(1);
         unsafe {
             if kind == "t" { for c in rest.encode_utf16() { PostMessageW(self.h, 0x102, c as usize, 0); } }
             else if let Ok(v) = rest.parse::<usize>() {
                 // k: a key by its number (n: the same, let go); d and u: down and up by position
-                match kind { "m" => PostMessageW(self.h, 0x200, 0, v as isize), "b" => PostMessageW(self.h, v as u32, 0, 0), "n" => PostMessageW(self.h, 0x101, v, 0), "d" => PostMessageW(self.h, 0x100, 0, (v << 16) as isize), "u" => PostMessageW(self.h, 0x101, 0, (v << 16) as isize), _ => PostMessageW(self.h, 0x100, v, 0) };
+                match kind { "m" => PostMessageW(self.h, 0x200, 0, v as isize), "b" => PostMessageW(self.h, v as u32, 0, 0), "n" => PostMessageW(self.h, 0x101, v, UP), "d" => PostMessageW(self.h, 0x100, 0, (v << 16) as isize), "u" => PostMessageW(self.h, 0x101, 0, (v << 16) as isize | UP), _ => PostMessageW(self.h, 0x100, v, 0) };
             }
         }
     }

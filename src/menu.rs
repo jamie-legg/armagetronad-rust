@@ -148,6 +148,8 @@ fn num(x: f64) -> String { let s = format!("{x:.4}"); s.trim_end_matches('0').tr
 
 impl Ui {
     pub fn open(&self) -> bool { !self.stack.is_empty() || self.page.is_some() }
+    /// Whether letters are written where we are, and Space is one of them.
+    pub fn writes(&self) -> bool { self.page.is_none() && self.grab.is_none() && self.stack.last().is_some_and(|m| matches!(m.items[m.sel].kind, Kind::Text(..))) }
     pub fn typing(&self) -> bool { self.stack.last().is_some_and(|m| m.is_line()) }
     pub fn enter(&mut self, id: &str, cfg: &Cfg) { let m = Menu::build(id, cfg, self.game, self.net); self.push(m) }
     pub fn push(&mut self, mut m: Menu) { self.rep = None; if let Kind::Text(k, ..) = &m.items[m.sel].kind { if !m.is_line() { m.cur = cfg_len(k) } } self.stack.push(m) }
@@ -225,6 +227,8 @@ impl Ui {
             }
             0x25 | 0x27 => { let d = if k == 0x25 { -1 } else { 1 }; return change(&m.items[m.sel].kind, d, cfg) }
             8 | 0x2E => if let Kind::Key(a) = &m.items[m.sel].kind { let a = a.clone(); cfg.binds.retain(|b| b.1 != a); return Out::Set("KEYBOARD".into()) },
+            // the key itself writes nothing; its letter comes separately
+            32 if matches!(m.items[m.sel].kind, Kind::Text(..)) => {}
             13 | 32 => {
                 self.rep = None;
                 match &m.items[m.sel].kind {
@@ -363,6 +367,19 @@ mod tests {
             for s in m.items.iter().flat_map(|i| [&i.text, &i.help]).chain([&m.title]) { assert!(!(s.contains('_') && !s.contains(' ')), "{id}: no text for {s}") }
             for i in &m.items { if let Kind::Pick(k, v) = &i.kind { for o in v { assert!(!o.1.contains('_') && o.2 != format!("{}_help", o.1), "{k}: no text for {}", o.1) } } match &i.kind { Kind::Sub(k) => assert!(ids.contains(&&**k) || k.starts_with("book"), "{k}"), Kind::Toggle(k) | Kind::Pick(k, _) | Kind::Color(k) | Kind::Num(k, ..) => assert!(cfg.has(k), "{k}"), _ => {} } }
         } }
+    }
+    #[test] fn a_space_is_a_letter_where_text_is_written() {
+        let mut cfg = Cfg::new(); let mut u = Ui::default();
+        u.push(Menu::line("say", "Say:".into(), "hi", &mut cfg, 80));
+        assert!(u.writes());
+        assert_eq!(u.key(0, ' ', 0, &mut cfg, 0.0), Out::None);
+        assert_eq!(u.key(0, 'x', 0, &mut cfg, 0.0), Out::None);
+        assert_eq!(cfg.s(".LINE"), "hi x");
+        assert_eq!(u.key(32, '\0', 57, &mut cfg, 0.0), Out::None);
+        assert!(u.typing());
+        assert_eq!(u.key(13, '\0', 28, &mut cfg, 0.0), Out::Do("say".into()));
+        u.enter("camera", &cfg);
+        assert!(!u.writes());
     }
     #[test] fn keys_move_and_change() {
         let mut cfg = Cfg::new(); let mut u = Ui::default();

@@ -37,7 +37,7 @@ impl Mine {
             rate: c.i("MAX_IN_RATE").clamp(3, 512) as u16, predict: c.b("PREDICT_OBJECTS"), quiet: c.b("SILENCE_ENEMIES"), bright: c.b("HIGHLIGHT_NAME") }
     }
 }
-struct Sent { id: u16, desc: u16, data: Vec<u16>, first: f64, wait: f64, again: f64, n: i32 }
+struct Sent { id: u16, desc: u16, data: Vec<u16>, first: f64, wait: f64, again: f64, n: i32, packet: u32, twin: bool }
 
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Stats { pub syncs: u32, pub worst_fix: f64, pub sum_fix: f64, pub turns: u32, pub walls: u32, pub rounds: u32, pub resent: u32, pub deaths: u32, pub holes: u32, pub foreseen: u32 }
@@ -179,7 +179,7 @@ impl Client {
         for (i, c) in self.world.cyc.iter().enumerate().filter(|c| c.1.alive) {
             let (p, side) = (c.pos + c.offset, c.dir.turn(v2(0.0, 1.0)));
             let b = c.tail + side * (p - c.tail).dot(side);
-            let _ = writeln!(o, "{t:.5} {:.4} {} {} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} {:.4}", self.now(), c.id, (Some(i) == self.mine()) as u8, p.x, p.y, c.dir.x, c.dir.y, b.x, b.y, p.x, p.y, self.ping);
+            let _ = writeln!(o, "{t:.5} {:.4} {} {} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} {:.4} {:.4}", self.now(), c.id, (Some(i) == self.mine()) as u8, p.x, p.y, c.dir.x, c.dir.y, b.x, b.y, p.x, p.y, self.ping, c.lag.1);
         }
     }
     /// The server has told us of its game.
@@ -212,7 +212,7 @@ impl Client {
         self.raw(desc, id, &data);
         let t = self.real();
         let wait = (self.ping + self.pg.snail.doubt().sqrt()).clamp(0.01, 1.0);
-        self.unacked.push(Sent { id, desc, data, first: t, wait, again: t + wait * (1.0 + 0.2 * 0.003 / (self.lost() + 0.003)) + 0.01, n: 0 });
+        self.unacked.push(Sent { id, desc, data, first: t, wait, again: t + wait * (1.0 + 0.2 * 0.003 / (self.lost() + 0.003)) + 0.01, n: 0, packet: self.traffic.0[0], twin: false });
         id
     }
     /// The part of our messages that gets lost.
@@ -264,10 +264,18 @@ impl Client {
         self.flush_acks();
         // what was not confirmed in time goes out again; on a bad line everything is sent more than once (nWaitForAck::Resend)
         let mut again = vec![];
-        let (lost, busy) = (self.lost(), !self.packet.is_empty());
+        let (lost, busy, packet) = (self.lost(), !self.packet.is_empty(), self.traffic.0[0]);
         for s in self.unacked.iter_mut().rev() {
             if again.len() == 20 { break }
-            if s.again + s.wait * 0.1 <= t || (busy || !again.is_empty()) && (s.again <= t || s.n < 3 && lost.powi(s.n + 1) > 0.01) {
+            // a copy in the same packet would be lost with it, so unlike the original's these wait for the next one;
+            // and a turn always gets one, within 15 ms: waiting for the answer first takes longer than the way itself
+            let (sent, next) = (s.n + s.twin as i32, s.packet != packet);
+            if s.desc == 321 && s.n == 0 && !s.twin && next && (busy || t - s.first > 0.015) {
+                s.twin = true; s.packet = packet;
+                again.push((s.desc, s.id, s.data.clone()));
+            }
+            else if s.again + s.wait * 0.1 <= t || (busy || !again.is_empty()) && (s.again <= t || next && sent < 3 && lost.powi(sent + 1) > 0.01) {
+                s.packet = packet;
                 s.n += 1; s.again = t + s.wait * (0.95 + 0.1 * s.n as f64);
                 again.push((s.desc, s.id, s.data.clone()));
             }
@@ -509,7 +517,9 @@ impl Client {
         let (_next, team) = (r.u(), r.u());
         if r.bad { return }
         let p = self.players.entry(o).or_default();
-        p.rgb = c; p.name = name; p.ping = ping; p.chat = flags & 1 != 0; p.spectating = flags & 2 != 0; p.score = score; p.gone = gone; p.team = team;
+        p.rgb = c; p.name = name; p.ping = ping; p.score = score; p.team = team;
+        // about ourselves we know better: the server's word on that is old, and it need not repeat it (ePlayerNetID::ReadSync)
+        if o != self.my_player { p.chat = flags & 1 != 0; p.spectating = flags & 2 != 0; p.gone = gone }
     }
     fn team_sync(&mut self, o: u16, r: &mut Rd) {
         let rgb = [r.u(), r.u(), r.u()];
@@ -720,10 +730,12 @@ impl Client {
         if self.dests.len() > 60 { self.dests.pop_front(); }
         if turn != 0 { self.stats.turns += 1 }
     }
-    pub fn press(&mut self, dir: i32) { if self.now() > -1.0 { if let Some(i) = self.mine() { self.world.press(i, dir) } } }
+    /// The clock stands still between two rounds; keys pressed then are not meant for the next one (gCycle::Act).
+    fn runs(&self) -> bool { self.clock.is_some_and(|c| c.1 > 0.0) }
+    pub fn press(&mut self, dir: i32) { if self.runs() && self.now() > -1.0 { if let Some(i) = self.mine() { self.world.press(i, dir) } } }
     pub fn brake(&mut self, b: bool) {
         if let Some(i) = self.mine() {
-            if self.world.cyc[i].alive && self.world.cyc[i].braking != b && self.now() > 0.0 { self.world.set_brake(i, b); self.report(i, 0) }
+            if self.world.cyc[i].alive && self.world.cyc[i].braking != b && self.runs() && self.now() > 0.0 { self.world.set_brake(i, b); self.report(i, 0) }
         }
     }
 
@@ -763,6 +775,7 @@ impl Client {
                 self.kinds.insert(id, 201);
             } else if self.real() - self.asked > 3.0 { self.ask_ids() }
         } else {
+            if let Some(p) = self.players.get_mut(&self.my_player) { p.chat = self.chatting }
             // tell the server when something about us changed
             let now = format!("{}\n{}\n{}{}{:?}{:?}", self.name, self.team_name, self.spectator, self.chatting, self.color, (self.my.stealth, self.my.each, self.my.name_team, self.my.charity, self.players.get(&self.my_player).map_or(0, |p| p.team) == 0));
             if self.told != now { if !self.told.is_empty() { let mut d = vec![self.my_player]; d.extend(self.describe()); self.send(24, d); } self.told = now }
@@ -934,6 +947,50 @@ mod tests {
             assert_eq!((c.players[&9].chat, c.players[&9].score), (typing, i as i32), "late");
             n += gap;
         }
+    }
+    #[test]
+    fn a_turn_goes_out_twice_in_two_packets() {
+        let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        server.set_nonblocking(true).unwrap();
+        let mut c = Client::connect(&server.local_addr().unwrap().to_string(), "rider", [1, 2, 3]).unwrap();
+        c.phase = Phase::Play; c.me = 1; c.last_rx = c.real(); c.asked = c.real();
+        c.poll();
+        let turn = c.send(321, vec![7; 15]);
+        let other = c.send(24, vec![7; 15]);
+        let (from, mut seen, mut b) = (Instant::now(), vec![], [0u8; 4096]);
+        while from.elapsed().as_millis() < 80 {
+            c.poll();
+            while let Ok((n, _)) = server.recv_from(&mut b) { seen.push(split(&b[..n]).0.iter().map(|m| m.1).filter(|i| *i == turn || *i == other).collect::<Vec<_>>()) }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        seen.retain(|p| !p.is_empty());
+        assert_eq!(seen, [vec![turn, other], vec![turn]]);
+    }
+    #[test]
+    fn keys_between_two_rounds_do_not_turn_the_new_bike() {
+        let mut c = Client::connect("127.0.0.1:9", "rider", [1, 2, 3]).unwrap();
+        c.my_player = 7;
+        cycle(&mut c, 100, 7, true);
+        let t = c.real();
+        c.clock = Some((0.0, 0.0)); c.press(1); c.brake(true);
+        assert!(c.world.cyc[0].pending.is_empty() && !c.world.cyc[0].braking && c.unacked.is_empty());
+        c.clock = Some((1.0 - t, 1.0)); c.press(1); c.brake(true);
+        assert!(c.world.cyc[0].pending.len() == 1 && c.world.cyc[0].braking && c.unacked.len() == 1);
+    }
+    #[test]
+    fn our_own_chat_mark_does_not_wait_for_the_server() {
+        let mut c = Client::connect("127.0.0.1:9", "rider", [1, 2, 3]).unwrap();
+        c.phase = Phase::Play; c.me = 1; c.last_rx = c.real(); c.ids.push_back(9);
+        c.poll();
+        let from_server = |id: u16, chat: u16| { let mut d = vec![id, 15, 15, 15, 0]; put_str(&mut d, "rider"); put_real(&mut d, 0.1); d.push(chat); put_int(&mut d, 0); d.extend([0, 0, 0]); d };
+        c.chatting = true; c.poll();
+        assert!(c.players[&9].chat);
+        c.message(24, 50, &from_server(9, 1));
+        c.chatting = false; c.poll();
+        assert!(!c.players[&9].chat);
+        // the server's old word about us arrives late
+        c.message(24, 51, &from_server(9, 1));
+        assert!(!c.players[&9].chat);
     }
     #[test]
     fn numbers_look_as_in_the_original() {

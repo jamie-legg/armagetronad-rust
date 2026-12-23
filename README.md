@@ -51,6 +51,11 @@ Measured on 23 December 2026 on one PC (RTX 3090, i9-10900K, Windows 11), three 
 | Same, until the bike is there (the server decides) | 1.9 s | 2.1 s |
 | Graphics card busy at 240 frames a second, both at 210 MHz | 17 to 21% | 24 to 35% |
 
+**Lag.** On a test line of 105 ms both clients show other riders equally far behind (the lag-o-meter's size: 75 and 73 ms of travel), as that is
+the way from the server to you. A turn leaves 0.2 ms after the key, in the original 3.2 ms (both at 240 frames a second). One thing differs
+on purpose: a turn is sent a second time in the next packet, about 17 ms later, so a lost packet delays it by that much and not by
+the 175 ms both needed to notice the loss. The copy has the same message number, so the server uses only the first to arrive.
+
 Plugins made the program bigger: it was 1.65 MB before them. Its speed did not change.
 
 Without a frame limit the client draws as many pictures as it can, up to 5000 a second here, and that keeps the graphics card
@@ -64,6 +69,7 @@ The plugins' script language, Lua 5.4 in `src/lua`, is C, so a `gcc` is needed: 
 `python src/plug/test/packages.py folder`, then the tests with `RCL_PACKAGES=folder`, also reads a few hundred damaged plugins.
 `rcl.exe --nettest host:port seconds` rides on a server without a window.
 `rcl.exe --shot file.bmp seconds [--menu]` makes a picture without showing a window.
+`--script "0.5 k13;0.8 thi"` presses keys on that hidden window, `--trace file` notes where every rider is drawn.
 `rcl.exe --bench file` rides for a few seconds and writes how long each step took.
 
 GPL-2.0-or-later, as a port of Armagetron Advanced; see COPYING.

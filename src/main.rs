@@ -46,6 +46,8 @@ struct App {
     cfg: Cfg, game: Option<Game>, ui: Ui, browser: Option<Browser>, con: Console, title: Option<Option<f64>>, clock: f64,
     plug: plug::Plugins, plug_at: plug::app::Track,
     cam: Option<Cam>, rims: Rims, bodies: Vec<Body>, ids: Vec<u16>, bangs: Vec<Bang>, seen: Vec<f64>, watch: u16, watched: f64, round: (u32, f64), fastest: (f64, String), rows: (Vec<Row>, Vec<TeamRow>),
+    /// the brake key is down; the window is not the one in front
+    held: bool, away: bool,
     scores: bool, hands: [i8; 13], paused: bool, dark: f32, auto: bool, eat: bool, quit: bool, shot: bool, rng: Rng, frames: (u32, f64), fps: u32, size: (i32, i32), window: bool, full: bool, history: Vec<String>, past: usize, tab: usize, tab_for: String,
 }
 
@@ -79,7 +81,7 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
     let mut a = App {
         back: vec![], plug: plug::Plugins::new(&cfg), plug_at: Default::default(), login: None, polls: vec![], grabbed: false, notice: None, cfg, game: None, ui: Ui::default(), browser: None, con: Console::default(), title: Some(None), clock: 0.0,
         cam: None, rims: Rims::default(), bodies: vec![], ids: vec![], bangs: vec![], seen: vec![], watch: 0, watched: 0.0, round: (0, 0.0), fastest: (0.0, String::new()), rows: (vec![], vec![]),
-        scores: false, hands: [0; 13], paused: false, dark: 0.0, auto: test && script.is_none(), eat: false, quit: false, shot: false, rng: Rng::new(), frames: (0, 0.0), fps: 60, size: (16, 9), window: true, full: false, history: vec![], past: 0, tab: 0, tab_for: String::new(),
+        held: false, away: false, scores: false, hands: [0; 13], paused: false, dark: 0.0, auto: test && script.is_none(), eat: false, quit: false, shot: false, rng: Rng::new(), frames: (0, 0.0), fps: 60, size: (16, 9), window: true, full: false, history: vec![], past: 0, tab: 0, tab_for: String::new(),
     };
     a.ui.enter("main", &a.cfg);
     if let Some(s) = server { a.title = None; a.join(&s, &s) } else if test && !menu { a.title = None; a.ride() }
@@ -90,12 +92,12 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
     loop {
         // a frame limit waits before the keys are read, so that it does not make them slower (0: no limit)
         let most = a.cfg.f("MAX_FPS");
-        if !test && most >= 1.0 {
+        if (!test || trace.is_some()) && most >= 1.0 {
             let gap = std::time::Duration::from_secs_f64(1.0 / most as f64);
             due = (due + gap).max(Instant::now() - gap);
             loop { let left = due.saturating_duration_since(Instant::now()); if left.is_zero() { break } match left.checked_sub(std::time::Duration::from_micros(700)) { Some(d) if d.as_micros() > 200 => std::thread::sleep(d), _ => std::hint::spin_loop() } }
         }
-        while keys.first().is_some_and(|k| a.clock >= k.0) { let k = keys.remove(0); if let Some(p) = k.1.strip_prefix('=') { let px = a.draw(&mut r, size.0, size.1, true, 1.0 / 60.0); write_bmp(p, size.0, size.1, &px).map_err(|e| e.to_string())? } else { if let Some(b) = &mut b { b.say(&format!("key {:.1}", ms())) } w.post(&k.1) } }
+        while keys.first().is_some_and(|k| a.clock >= k.0) { let k = keys.remove(0); if let Some(p) = k.1.strip_prefix('=') { let px = a.draw(&mut r, size.0, size.1, true, 1.0 / 60.0); write_bmp(p, size.0, size.1, &px).map_err(|e| e.to_string())? } else { if let Some(b) = &mut b { b.say(&format!("key {:.1}", ms())) } if let Some(t) = &mut trace { let _ = std::io::Write::write_all(t, format!("K {:.5}\n", ms() / 1000.0).as_bytes()); } w.post(&k.1) } }
         for i in w.pump() { if !test || script.is_some() { a.input(i) } }
         a.eat = false; // the unwanted character always comes along with its key
         if a.window { a.window = false; gl::vsync(!test && a.cfg.i("ARMAGETRON_VSYNC") < 2); if !test { if a.cfg.b("FULLSCREEN") != w.is_full() { w.fullscreen() } if let Some(s) = pair(a.cfg.s("WINDOW_SIZE")) { if a.full { w.resize(s.0, s.1) } } a.full = false } }
@@ -365,9 +367,11 @@ impl App {
         let s = say(if on { "player_toggle_spectator_on" } else { "player_toggle_spectator_off" }, &[self.cfg.s("PLAYER_1")]);
         self.con.print(&s, self.clock);
     }
+    /// Lets go of every key held for the cycle and the camera (su_ClearKeys).
+    fn let_go(&mut self) { self.hands = [0; 13]; if std::mem::take(&mut self.held) { self.brake(false) } }
     fn line(&mut self, id: &str, label: &str, text: &str) {
         // the key that opens the line also sends a character; it is dropped
-        self.eat = true; self.past = 0; self.hands = [0; 13];
+        self.eat = true; self.past = 0; self.let_go();
         let most = match &self.game { _ if id != "say" => 400, Some(g) => (g.world().set.chat_len.clamp(25, 1000) - 1) as usize, None => 79 };
         let m = Menu::line(id, label.into(), text, &mut self.cfg, most);
         self.ui.push(m)
@@ -376,6 +380,7 @@ impl App {
     fn input(&mut self, i: In) {
         // a key's character follows right behind it; what an earlier key left to drop is over
         if let (In::Char(_) | In::Key(_, _, true), true) = (&i, std::mem::take(&mut self.eat)) { if matches!(i, In::Char(_)) { return } }
+        if matches!(i, In::Key(..)) { self.away = false }
         match i {
             In::Close => self.quit = true,
             // the original's way out, from anywhere
@@ -383,10 +388,13 @@ impl App {
             In::Mouse(y) => { self.plug_at.mouse = y; if self.browser.is_none() { self.ui.point(y, &self.cfg) } }
             // on the way into a server it stops the attempt
             In::Key(27, _, true) if matches!(&self.game, Some(Game::N(c)) if !c.seen()) => { self.con.print(&t("network_login_failed_abort"), self.clock); self.leave() }
-            In::Blur => { self.hands = [0; 13]; self.ui.up(); if let Some(b) = &mut self.browser { b.up() } }
+            In::Focus => self.away = false,
+            In::Blur => { self.away = true; self.let_go(); self.ui.up(); if let Some(b) = &mut self.browser { b.up() } }
             In::Key(_, _, true) if self.title == Some(None) => { self.title = Some(Some(self.clock)); self.eat = true }
             In::Char(c) => if self.ui.open() && !c.is_control() { self.menu_key(0, c, 0) },
             In::Key(0, code @ 0x201..=0x205, down) if self.ui.open() && self.ui.grab.is_none() && menu::dressed().mouse => { let k = if self.browser.is_some() { [13, 0, 27, 0x26, 0x28][code as usize - 0x201] } else { self.ui.click(code, self.plug_at.mouse) }; if down && k != 0 { self.menu_key(k, '\0', 0) } self.ui.up(); if let Some(b) = &mut self.browser { b.up() } }
+            // the letter that follows is what counts; the key alone would be taken for Enter
+            In::Key(32, _, true) if self.ui.open() && self.browser.is_none() && self.ui.writes() => {}
             In::Key(k, code, down) if self.ui.open() => if down { self.menu_key(k, '\0', code) } else { self.ui.up(); if let Some(b) = &mut self.browser { b.up() } },
             In::Key(k, _, true) if k == 13 && win::alt() => { let f = !self.cfg.b("FULLSCREEN"); self.set("FULLSCREEN", if f { "1" } else { "0" }) }
             In::Key(k, code, down) => match self.cfg.binds.iter().find(|b| b.0 == code).map(|b| b.1.clone()) { Some(a) => self.bound(&a, down), None => if k == 27 && down { self.bound("INGAME_MENU", true) } },
@@ -462,7 +470,7 @@ impl App {
                 let d = if a.ends_with("LEFT") { -1 } else { 1 };
                 if up { match g { Game::L(l) => l.world.press(local::ME, d), Game::N(c) => c.press(d) } } else { self.next(d) }
             },
-            "CYCLE_BRAKE" => if up { self.brake(down) },
+            "CYCLE_BRAKE" => if up { self.held = down; self.brake(down) },
             "CYCLE_BRAKE_TOGGLE" => if down && up { self.brake(!me.unwrap().2) },
             "GLANCE_LEFT" => hand(&mut self.hands, 6, on), "GLANCE_RIGHT" => hand(&mut self.hands, 7, on), "GLANCE_BACK" => hand(&mut self.hands, 8, on), "GLANCE_FORWARD" => hand(&mut self.hands, 9, on),
             "LOOK_LEFT" => hand(&mut self.hands, 0, on), "LOOK_RIGHT" => hand(&mut self.hands, 0, -on), "BANK_UP" => hand(&mut self.hands, 1, on), "BANK_DOWN" => hand(&mut self.hands, 1, -on),
@@ -471,7 +479,7 @@ impl App {
             _ if !down => {}
             "SWITCH_VIEW" => if let Some(c) = &mut self.cam { c.switch(&self.cfg, &g.world().set) },
             "SCORE" => self.scores = !self.scores,
-            "INGAME_MENU" => { self.scores = false; self.hands = [0; 13]; self.main_menu(); self.eat = true }
+            "INGAME_MENU" => { self.scores = false; self.let_go(); self.main_menu(); self.eat = true }
             "CHAT" => self.line("say", &t("chat_title_text"), ""),
             "CONSOLE_INPUT" => self.line("con", "Con:", ""),
             "TOGGLE_SPECTATOR" => { let v = !self.cfg.b("SPECTATOR_MODE_1"); self.spectate(v) }
@@ -534,7 +542,7 @@ impl App {
                 let want = (self.cfg.s("PLAYER_1"), self.cfg.s("TEAMNAME_1"));
                 if c.name != want.0 { c.name = want.0.into() } if c.team_name != want.1 { c.team_name = want.1.into() }
                 c.my = net::Mine::read(&self.cfg);
-                c.color = self.cfg.color(); c.spectator = self.cfg.b("SPECTATOR_MODE_1") || self.notice.is_some(); c.chatting = self.ui.open();
+                c.color = self.cfg.color(); c.spectator = self.cfg.b("SPECTATOR_MODE_1") || self.notice.is_some(); c.chatting = self.ui.open() || self.away;
                 let (was, seen, known) = (c.phase.clone(), c.seen(), c.known());
                 c.poll();
                 // each step is told when it is done, among what the server says meanwhile

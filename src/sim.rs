@@ -31,6 +31,8 @@ pub struct Cycle {
     pub segs: Vec<Seg>, pub holes: Vec<Hole>,
     pub tail: V2, pub tail_dist: f64, pub tail_time: f64,
     pub ping: f64,
+    /// how old the news of this rider is: now, and smoothed
+    pub lag: (f64, f64),
     /// driven by syncs from a server: never dies from our own calculation
     pub remote: bool,
     pub wall_pull: f64,
@@ -47,7 +49,7 @@ impl Cycle {
             rubber: 0.0, malus: 0.0, rubber_speed: 1.0, brake_res: 1.0, brake_use: 0.0, braking: false,
             alive: true, death_time: 0.0, spawn_time: time, turns: 1, turn_l: time - 10.0, turn_r: time - 10.0, turn_pos: pos,
             pending: VecDeque::new(), segs: vec![], holes: vec![], tail: pos, tail_dist: 0.0, tail_time: time,
-            ping: 0.0, remote: false, wall_pull: 0.0, killer: -2, offset: v2(0.0, 0.0),
+            ping: 0.0, lag: (0.0, 0.0), remote: false, wall_pull: 0.0, killer: -2, offset: v2(0.0, 0.0),
         }
     }
     pub fn speed(&self) -> f64 { (self.vspeed + 0.5 * self.last_ts * self.accel).max(0.0) }

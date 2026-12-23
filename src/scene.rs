@@ -58,7 +58,10 @@ pub fn pieces(w: &World, i: usize, now: f64) -> Vec<(V2, V2, f64, f64)> {
     let (lo, hi) = c.live_range(&w.set, if c.alive { now } else { c.death_time.min(now) });
     let mut v = vec![];
     if lo > hi { return v }
-    for (a, b, d0, d1) in c.segs.iter().map(|s| (s.a, s.b, s.d0, s.d1)).chain([(c.tail, c.pos + c.offset, c.tail_dist, c.dist)]) {
+    // the line being drawn ends at the rider and never leans: its start moves along sideways (gWall.cpp, real_Update)
+    let (end, side) = (c.pos + c.offset, c.dir.turn(v2(0.0, 1.0)));
+    let tail = c.tail + side * (end - c.tail).dot(side);
+    for (a, b, d0, d1) in c.segs.iter().map(|s| (s.a, s.b, s.d0, s.d1)).chain([(tail, end, c.tail_dist, c.dist)]) {
         if d1 <= lo || d1 - d0 < 1e-6 { continue }
         let mut from = d0.max(lo);
         let at = |d: f64| a + (b - a) * ((d - d0) / (d1 - d0));
@@ -309,7 +312,8 @@ impl Renderer {
         let z = ((k.view.z * 0.005 + 0.03) * 0.5) as f32;
         let (p, v) = (c.pos + c.offset, c.speed());
         let back = c.dir.turn(v2(1.0, 0.0));
-        let put = |q: V2| { let q = p + back.turn(v2((q.x - b.lag) * v, q.y * v)); [q.x as f32, q.y as f32, z] };
+        let shift = if k.cfg.b("PREDICT_OBJECTS") { b.lag } else { 0.0 };
+        let put = |q: V2| { let q = p + back.turn(v2((q.x - shift) * v, q.y * v)); [q.x as f32, q.y as f32, z] };
         // directions as seen from the rider
         let way = |n: i32| { let w = (0..n.abs()).fold(c.wind, |w, _| k.w.turned(w, n.signum())); k.w.axes[w].turn(v2(c.dir.x, -c.dir.y)) };
         self.world(T::None); self.mode.near = true;

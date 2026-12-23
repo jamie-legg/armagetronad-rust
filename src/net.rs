@@ -37,16 +37,16 @@ impl Mine {
             rate: c.i("MAX_IN_RATE").clamp(3, 512) as u16, predict: c.b("PREDICT_OBJECTS"), quiet: c.b("SILENCE_ENEMIES"), bright: c.b("HIGHLIGHT_NAME") }
     }
 }
-struct Sent { id: u16, desc: u16, data: Vec<u16>, first: f64, last: f64 }
+struct Sent { id: u16, desc: u16, data: Vec<u16>, first: f64, wait: f64, again: f64, n: i32 }
 
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Stats { pub syncs: u32, pub worst_fix: f64, pub sum_fix: f64, pub turns: u32, pub walls: u32, pub rounds: u32, pub resent: u32, pub deaths: u32, pub holes: u32, pub foreseen: u32 }
 
 pub struct Client {
     sock: UdpSocket, addr: SocketAddr, t0: Instant,
-    pub phase: Phase, me: u16, next_id: u16, last_rx: f64, next_login: f64, start: f64, salt: [u16; 8],
+    pub phase: Phase, me: u16, next_id: u16, last_rx: f64, next_login: f64, start: f64, joined: f64, salt: [u16; 8],
     unacked: Vec<Sent>, acks: Vec<u16>, high: u16, recent: VecDeque<u16>, packet: Vec<u16>,
-    pub ping: f64, pvar: f64,
+    pub ping: f64, pg: Ping,
     ids: VecDeque<u16>, asked: f64,
     state: u16, state_next: u16, clock: Option<(f64, f64)>, synced: Option<f64>, count: i32, fetching: Option<Receiver<Result<String, String>>>,
     pub players: BTreeMap<u16, Player>, pub teams: BTreeMap<u16, Team>, pub zones: Vec<Zone>,
@@ -66,11 +66,35 @@ impl Avg {
     fn add(&mut self, v: f64, w: f64) { self.w += w; self.s += w * v; self.q += w * v * v; self.w2 += w * w }
     fn fade(&mut self, d: f64) { let f = 1.0 / (1.0 + d); self.w *= f; self.s *= f; self.q *= f; self.w2 *= f * f }
     fn mean(&self) -> f64 { if self.w > 0.0 { self.s / self.w } else { 0.0 } }
+    /// How far the values are spread.
+    fn var(&self) -> f64 { if self.w > 0.0 { let m = self.mean(); (self.q / self.w - m * m).max(0.0) } else { 0.0 } }
     /// How uncertain the average itself is.
     fn doubt(&self) -> f64 {
         if self.w <= 0.0 { return 0.0 }
-        let (m, d) = (self.mean(), self.w * self.w - self.w2);
-        if d > 1e-9 * self.w * self.w { (self.q / self.w - m * m).max(0.0) * self.w2 / d } else { 1e3 }
+        let d = self.w * self.w - self.w2;
+        if d > 1e-9 * self.w * self.w { self.var() * self.w2 / d } else { 1e3 }
+    }
+}
+/// How long a message takes there and back, seen over three spans of time, and how many get lost (nNetwork.cpp).
+struct Ping { snail: Avg, slow: Avg, fast: Avg, loss: Avg }
+impl Ping {
+    fn new() -> Ping {
+        let mut p = Ping { snail: Avg::default(), slow: Avg::default(), fast: Avg::default(), loss: Avg::default() };
+        p.add(1.0, 1e-6); p.add(0.0, 1e-6); p.loss.add(0.1, 10.0);
+        p
+    }
+    fn add(&mut self, v: f64, w: f64) { for a in [&mut self.snail, &mut self.slow, &mut self.fast] { a.add(v, w) } }
+    fn step(&mut self, dt: f64) {
+        for (a, most, k) in [(&mut self.snail, 100.0, 0.02), (&mut self.slow, 30.0, 0.2), (&mut self.fast, 10.0, 2.0)] { if a.w > most { a.fade(dt * k) } }
+        self.loss.fade(dt * 0.02);
+    }
+    /// The steadiest average, unless a quicker one says something clearly different; rather a bit too much than too little.
+    fn get(&self) -> f64 {
+        if self.snail.w < 1e-5 { return 0.1 }
+        let var = self.snail.var().min(self.slow.var()).min(self.fast.var()).min(1.0);
+        let mut p = self.snail.mean();
+        for a in [&self.slow, &self.fast] { let v = a.mean(); if (v - p) * (v - p) > var { p = v.min(p * 2.0) } }
+        p + var.sqrt() * 1.5
     }
 }
 /// The server tells us when our turns arrive late; we then run a little ahead, as the original does.
@@ -103,9 +127,9 @@ impl Client {
         sock.set_nonblocking(true).map_err(|e| e.to_string())?;
         let mut r = Rng::new();
         Ok(Client {
-            sock, addr, t0: Instant::now(), phase: Phase::Login, me: 0, next_id: 17, last_rx: 0.0, next_login: 0.0, start: 0.0,
+            sock, addr, t0: Instant::now(), phase: Phase::Login, me: 0, next_id: 17, last_rx: 0.0, next_login: 0.0, start: 0.0, joined: 0.0,
             salt: std::array::from_fn(|_| r.u() as u16),
-            unacked: vec![], acks: vec![], high: 0, recent: VecDeque::new(), packet: vec![], ping: 0.1, pvar: 0.05,
+            unacked: vec![], acks: vec![], high: 0, recent: VecDeque::new(), packet: vec![], ping: 0.1, pg: Ping::new(),
             ids: VecDeque::new(), asked: -9.0, state: 0, state_next: 0, clock: None, synced: None, count: 0, fetching: None,
             players: BTreeMap::new(), teams: BTreeMap::new(), zones: vec![], kinds: BTreeMap::new(), sync_ids: BTreeMap::new(), walls: BTreeMap::new(),
             wall_holes: BTreeMap::new(), dests: VecDeque::new(), my_player: 0, name: name.into(), color,
@@ -115,11 +139,20 @@ impl Client {
         })
     }
     pub fn me(&self) -> u16 { self.me }
+    /// Where every rider and the end of the wall behind them is drawn, for tests.
+    pub fn trace(&self, o: &mut impl std::io::Write) {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+        for (i, c) in self.world.cyc.iter().enumerate().filter(|c| c.1.alive) {
+            let (p, side) = (c.pos + c.offset, c.dir.turn(v2(0.0, 1.0)));
+            let b = c.tail + side * (p - c.tail).dot(side);
+            let _ = writeln!(o, "{t:.5} {:.4} {} {} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} {:.4}", self.now(), c.id, (Some(i) == self.mine()) as u8, p.x, p.y, c.dir.x, c.dir.y, b.x, b.y, p.x, p.y, self.ping);
+        }
+    }
     /// The server has told us of its game.
     pub fn seen(&self) -> bool { self.state_next != 0 }
     pub fn real(&self) -> f64 { self.t0.elapsed().as_secs_f64() }
     /// Current game time; negative while the round counts down.
-    pub fn now(&self) -> f64 { self.clock.map_or(-5.0, |(off, sp)| self.real() * sp + off + self.lag.smooth) }
+    pub fn now(&self) -> f64 { self.clock.map_or(-5.0, |(off, sp)| self.real() * sp + off + self.lag.smooth + self.world.set.lag_offset) }
     /// Our cycle: the newest. After a respawn the wreck of the last one is still in the list.
     pub fn mine(&self) -> Option<usize> { if self.my_player == 0 { None } else { self.world.cyc.iter().rposition(|c| c.player == self.my_player) } }
 
@@ -140,9 +173,12 @@ impl Client {
         self.next_id = if id >= 65000 { 17 } else { id + 1 };
         self.raw(desc, id, &data);
         let t = self.real();
-        self.unacked.push(Sent { id, desc, data, first: t, last: t });
+        let wait = (self.ping + self.pg.snail.doubt().sqrt()).clamp(0.01, 1.0);
+        self.unacked.push(Sent { id, desc, data, first: t, wait, again: t + wait * (1.0 + 0.2 * 0.003 / (self.lost() + 0.003)) + 0.01, n: 0 });
         id
     }
+    /// The part of our messages that gets lost.
+    fn lost(&self) -> f64 { self.pg.loss.mean().max(0.0) }
     fn flush_acks(&mut self) {
         let a = std::mem::take(&mut self.acks);
         for c in a.chunks(100) { self.raw(1, 0, c) }
@@ -187,10 +223,18 @@ impl Client {
         else if t > 35.0 && self.list.is_none() && !self.seen() { self.phase = Phase::Over(Why::Late, String::new()) }
         if self.phase == Phase::Play { self.run() }
         self.flush_acks();
-        let wait = (self.ping * 1.2 + self.pvar * 2.0 + 0.02).clamp(0.03, 1.0);
-        let again: Vec<_> = self.unacked.iter_mut().filter(|s| t - s.last > wait).take(20).map(|s| { s.last = t; (s.desc, s.id, s.data.clone()) }).collect();
+        // what was not confirmed in time goes out again; on a bad line everything is sent more than once (nWaitForAck::Resend)
+        let mut again = vec![];
+        let (lost, busy) = (self.lost(), !self.packet.is_empty());
+        for s in self.unacked.iter_mut().rev() {
+            if again.len() == 20 { break }
+            if s.again + s.wait * 0.1 <= t || (busy || !again.is_empty()) && (s.again <= t || s.n < 3 && lost.powi(s.n + 1) > 0.01) {
+                s.n += 1; s.again = t + s.wait * (0.95 + 0.1 * s.n as f64);
+                again.push((s.desc, s.id, s.data.clone()));
+            }
+        }
         self.stats.resent += again.len() as u32;
-        for (d, i, x) in again { self.raw(d, i, &x) }
+        for (d, i, x) in again { self.pg.loss.add(1.0, 1.0); self.raw(d, i, &x) }
         self.flush();
     }
 
@@ -212,19 +256,20 @@ impl Client {
                 for a in data {
                     if let Some(p) = self.unacked.iter().position(|s| s.id == *a) {
                         let s = self.unacked.remove(p);
-                        if s.first == s.last {
-                            let rtt = t - s.first;
-                            self.pvar += ((rtt - self.ping).abs() - self.pvar) * 0.1;
-                            self.ping += (rtt - self.ping) * 0.1;
-                        }
+                        self.pg.loss.add(1.0, 1.0);
+                        // while joining, answers wait for other things; they hardly count (nPingAverager::SetWeight)
+                        let soon = s.first < self.joined + 1.0;
+                        // a single hiccup of the line must not put the clock off for half a minute, as it does in the original
+                        self.pg.add((t - s.first).min(self.ping * 2.0 + 0.05), if soon { 0.0001 } else { 1.0 } / (1 + 10 * s.n * s.n * s.n) as f64);
                     }
+                    self.pg.loss.add(-1.0, 1.0);
                 }
             }
             3 => { let s = r.str(); self.phase = Phase::Over(if self.me == 0 { Why::Denied } else { Why::Ended }, if s.is_empty() { tell("network_kill_unknown", &[]) } else { s }) }
             5 if self.phase == Phase::Login && !data.is_empty() => {
                 self.me = r.u();
                 r.int(); self.version = r.int();
-                self.phase = Phase::Play;
+                self.phase = Phase::Play; self.joined = self.real();
                 self.high = id; self.recent.clear(); self.recent.push_back(id);
                 if self.list.is_some() { self.send(52, vec![]); return }
                 self.ask_ids();
@@ -411,11 +456,14 @@ impl Client {
         if name.is_empty() && r.bad { return }
         self.teams.insert(o, Team { name, rgb, score });
     }
+    /// Up to how much of the others' ping everybody takes over; the server says so.
+    fn charity(&self) -> f64 { self.world.set.charity.max(0) as f64 * 0.001 }
     fn timer_sync(&mut self, r: &mut Rd) {
         let (t, sp) = (r.real(), r.real());
         if r.bad { return }
         // the message has waited for this frame, and for the server's
-        let target = t + self.frame * sp + (self.ping * 0.5).max(self.ping - 0.1) * sp - self.real() * sp;
+        self.ping = self.pg.get();
+        let target = t + self.frame + (self.ping * sp * 0.5).max(self.ping * sp - self.charity()) - self.real() * sp;
         if !self.clock.is_some_and(|(off, s)| s == sp && (target - off).abs() < 0.5) {
             self.clock = Some((target, sp)); self.base = target; self.ticks = Avg::default(); self.steady = Avg::default();
         }
@@ -423,7 +471,7 @@ impl Client {
         let v = target - self.base;
         if t < 0.0 { self.ticks.fade(0.2); self.steady.fade(0.2) }
         self.steady.add(v, 1.0);
-        let jitter = self.pvar * self.pvar;
+        let jitter = self.pg.fast.doubt();
         let mut bad = jitter + 0.00001 + 4.0 * self.steady.doubt();
         let late = self.ticks.mean() - v;
         if late > 0.0 && self.ticks.w > 0.0 {
@@ -442,6 +490,7 @@ impl Client {
     /// Moves our clock towards the server's, a little every frame.
     fn pace(&mut self, dt: f64) {
         let t = self.real();
+        self.pg.step(dt); self.ping = self.pg.get();
         self.lag.step(dt, t); self.frame += (dt.min(0.1) - self.frame) * 0.05;
         let now = self.now();
         self.ticks.fade(dt * 0.1); self.steady.fade(dt * 0.3);
@@ -556,6 +605,11 @@ impl Client {
             return;
         }
         self.world.cyc[i].alive = true;
+        if !mine {
+            // how old the news of the others is; it must not jump unless they turned
+            let (lag, c) = ((now - time).max(0.0), &mut self.world.cyc[i]);
+            if turns != was.turns { c.lag = (lag, lag) } else { c.lag.0 = lag.min(c.lag.0 * 1.2).max(c.lag.0 * 0.8) }
+        }
         let until = if first { time } else { was.time.max(time).min(time + 3.0) };
         if mine {
             // forget what the server has already seen, ride the rest again
@@ -585,8 +639,9 @@ impl Client {
                 self.stats.worst_fix = self.stats.worst_fix.max(fix); self.stats.sum_fix += fix;
             }
         } else { self.world.coast(i, until.max(now.min(time + 1.0))) }
+        // our own rider glides to the corrected place, the others are simply put there (gCycle::ReadSync, SyncEnemy)
         let c = &mut self.world.cyc[i];
-        if !first {
+        if mine && !first {
             c.offset = was.offset + was.pos - c.pos;
             if c.offset.len() > 12.0 { c.offset = v2(0.0, 0.0) }
         }
@@ -678,9 +733,14 @@ impl Client {
                     self.report(i, d);
                 }
             }
-            let c = &self.world.cyc[i];
             // without prediction the others are shown where they were when the server told us
-            let late = if Some(i) == mine || self.my.predict { 0.0 } else { self.players.get(&c.player).map_or(0.0, |p| ((p.ping + self.ping) * 0.5).clamp(self.ping - 0.1, self.ping + 0.1).max(0.0)) };
+            let my = self.ping;
+            let far = if Some(i) == mine { 0.0 } else { self.players.get(&self.world.cyc[i].player).map_or(my * 0.5, |p| (p.ping + my) * 0.5).clamp(my - self.charity(), my + self.charity()) };
+            let c = &mut self.world.cyc[i];
+            if Some(i) == mine || c.lag.0 <= 0.0 { c.lag.0 = far }
+            let ts = (now - c.time).clamp(0.0, 1.0);
+            c.lag.1 = (c.lag.1 + c.lag.0 * ts) / (1.0 + ts);
+            let late = if Some(i) == mine || self.my.predict { 0.0 } else { c.lag.1 };
             if now - c.time < 30.0 { self.world.coast(i, now - late) }
         }
     }
@@ -745,5 +805,42 @@ mod tests {
         assert!(me == 2 && c.world.cyc[me].alive);
         c.destroy(100);
         assert_eq!(c.world.cyc[c.mine().unwrap()].id, 102);
+    }
+    /// A server's word that a rider is somewhere else now.
+    fn moved(c: &mut Client, o: u16, y: f64, turns: u16) {
+        let mut d = vec![];
+        for x in [1.05, 1.0, 0.0, 51.0, y, 20.0] { put_real(&mut d, x) }
+        d.push(1); put_real(&mut d, 1.0); d.extend([0, turns, 0]); put_real(&mut d, 50.0); put_real(&mut d, y); d.extend([0, 65535, 0, 0]);
+        let mut r = Rd::new(&d);
+        let i = c.world.cyc.iter().position(|q| q.id == o).unwrap();
+        c.cycle_sync(i, &mut r);
+        assert!(!r.bad);
+    }
+    #[test]
+    fn only_our_own_rider_glides_after_a_correction() {
+        let mut c = Client::connect("127.0.0.1:9", "rider", [1, 2, 3]).unwrap();
+        c.my_player = 7;
+        cycle(&mut c, 100, 7, true); cycle(&mut c, 101, 8, true);
+        for o in [100, 101] { moved(&mut c, o, 53.0, 1) }
+        assert!(c.world.cyc[0].offset.len() > 1.0, "{:?}", c.world.cyc[0].offset);
+        assert_eq!(c.world.cyc[1].offset.len(), 0.0);
+    }
+    #[test]
+    fn ping_is_steady_and_rather_too_long() {
+        let mut p = Ping::new();
+        assert_eq!(p.get(), 0.1);
+        for i in 0..400 { p.add(if i % 2 == 0 { 0.1 } else { 0.11 }, 1.0); p.step(0.05) }
+        assert!((p.get() - 0.1125).abs() < 0.001, "{}", p.get());
+        // a lasting change is noticed within seconds
+        for _ in 0..60 { p.add(0.2, 1.0); p.step(0.05) }
+        assert!(p.get() > 0.18, "{}", p.get());
+    }
+    #[test]
+    fn the_server_sets_the_ping_charity() {
+        let mut c = Client::connect("127.0.0.1:9", "rider", [1, 2, 3]).unwrap();
+        assert_eq!(c.charity(), 0.0);
+        c.world.set.slot("PING_CHARITY_SERVER");
+        c.world.set.charity = 300;
+        assert_eq!(c.charity(), 0.3);
     }
 }

@@ -55,24 +55,26 @@ fn main() {
     if let (Some(0), [_, a, t, ..]) = (flag("--nettest"), &args[..]) { return nettest(a, t.parse().unwrap_or(20.0)) }
     if let (Some(0), [_, p, ..]) = (flag("--plugin-check"), &args[..]) { let r = plug::check(p); println!("{}", r.as_ref().map_or_else(|e| e.as_str(), |_| "ok")); std::process::exit(r.is_err() as i32) }
     // an option we do not know must never open a window
-    if let Some(o) = args.iter().find(|a| a.starts_with('-') && !["--shot", "--menu", "--bench", "--script", "--size"].contains(&a.as_str())) { return println!("unknown option {o}") }
+    if let Some(o) = args.iter().find(|a| a.starts_with('-') && !["--shot", "--menu", "--bench", "--script", "--size", "--trace"].contains(&a.as_str())) { return println!("unknown option {o}") }
     let shot = flag("--shot").map(|i| (args.get(i + 1).cloned().unwrap_or("shot.bmp".into()), args.get(i + 2).and_then(|s| s.parse::<f64>().ok()).unwrap_or(6.0)));
-    let used = |i: usize| flag("--shot").is_some_and(|s| i == s + 1 || i == s + 2) || ["--script", "--size", "--bench"].iter().any(|f| flag(f).is_some_and(|s| i == s + 1));
+    let used = |i: usize| flag("--shot").is_some_and(|s| i == s + 1 || i == s + 2) || ["--script", "--size", "--bench", "--trace"].iter().any(|f| flag(f).is_some_and(|s| i == s + 1));
     let server = args.iter().enumerate().find(|(i, a)| !a.starts_with("--") && !used(*i)).map(|x| x.1.clone());
     let after = |n: &str| flag(n).and_then(|i| args.get(i + 1));
-    if let Err(e) = run(server, shot.clone(), flag("--menu").is_some(), after("--bench"), after("--script"), after("--size")) {
+    if let Err(e) = run(server, shot.clone(), flag("--menu").is_some(), after("--bench"), after("--script"), after("--size"), after("--trace")) {
         if shot.is_some() { println!("{e}") } else { win::alert(&e) }
     }
 }
 fn pair(s: &str) -> Option<(i32, i32)> { let (w, h) = s.split_once('x')?; Some((w.trim().parse().ok()?, h.trim().parse().ok()?)) }
 
-fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: Option<&String>, script: Option<&String>, size: Option<&String>) -> Result<(), String> {
+fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: Option<&String>, script: Option<&String>, size: Option<&String>, trace: Option<&String>) -> Result<(), String> {
     let test = shot.is_some();
     let cfg = Cfg::load();
     let size = size.and_then(|s| pair(s)).or(if test { None } else { pair(cfg.s("WINDOW_SIZE")) }).unwrap_or((1280, 720));
     let mut w = win::Window::open("Armagetron Advanced", size.0, size.1, !test)?;
     let mut r = Renderer::new()?;
     let mut b = bench.map(Bench::new);
+    let mut traced = 0.0;
+    let mut trace = trace.and_then(|p| std::fs::File::create(p).ok()).map(std::io::BufWriter::new);
     if !test { if b.is_none() { audio::start() } if cfg.b("FULLSCREEN") { w.fullscreen() } }
     let mut a = App {
         back: vec![], plug: plug::Plugins::new(&cfg), plug_at: Default::default(), login: None, polls: vec![], grabbed: false, notice: None, cfg, game: None, ui: Ui::default(), browser: None, con: Console::default(), title: Some(None), clock: 0.0,
@@ -84,7 +86,15 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
     // tests press keys on the hidden window: "0.5 k40;0.8 thello"
     let mut keys: Vec<(f64, String)> = script.map_or(vec![], |s| s.split(';').filter_map(|k| k.split_once(' ')).filter_map(|(t, k)| Some((t.parse().ok()?, k.to_string()))).collect());
     let (mut last, start, mut frames) = (Instant::now(), Instant::now(), 0u32);
+    let mut due = Instant::now();
     loop {
+        // a frame limit waits before the keys are read, so that it does not make them slower (0: no limit)
+        let most = a.cfg.f("MAX_FPS");
+        if !test && most >= 1.0 {
+            let gap = std::time::Duration::from_secs_f64(1.0 / most as f64);
+            due = (due + gap).max(Instant::now() - gap);
+            loop { let left = due.saturating_duration_since(Instant::now()); if left.is_zero() { break } if left.as_millis() > 1 { std::thread::sleep(std::time::Duration::from_millis(1)) } else { std::hint::spin_loop() } }
+        }
         while keys.first().is_some_and(|k| a.clock >= k.0) { let k = keys.remove(0); if let Some(p) = k.1.strip_prefix('=') { let px = a.draw(&mut r, size.0, size.1, true, 1.0 / 60.0); write_bmp(p, size.0, size.1, &px).map_err(|e| e.to_string())? } else { if let Some(b) = &mut b { b.say(&format!("key {:.1}", ms())) } w.post(&k.1) } }
         for i in w.pump() { if !test || script.is_some() { a.input(i) } }
         a.eat = false; // the unwanted character always comes along with its key
@@ -104,7 +114,8 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
         let grab = std::mem::take(&mut a.shot);
         let px = a.draw(&mut r, ww, hh, done || grab, dt);
         if grab && !done { a.keep(ww, hh, &px) }
-        if let Some(b) = &mut b { r.wait(); if b.frame(a.turns(), &w) { break } }
+        if let (Some(t), Some(Game::N(c))) = (&mut trace, &a.game) { if a.clock > traced + 0.005 { traced = a.clock; c.trace(t) } }
+        if let Some(b) = &mut b { r.wait(); let ms = r.worked(&mut b.query); if b.frame(a.turns(), &w, ms) { break } }
         if done {
             write_bmp(&shot.unwrap().0, ww, hh, &px).map_err(|e| e.to_string())?;
             println!("{frames} frames in {:.2}s, {:.0} per second", start.elapsed().as_secs_f32(), frames as f32 / start.elapsed().as_secs_f32());
@@ -118,32 +129,35 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
             // wait for the picture instead of preparing several in advance: a key shows its effect sooner
             if a.cfg.i("ARMAGETRON_VSYNC") < 2 { r.wait() } else { std::thread::yield_now() }
         }
-        else if dt != 1.0 / 60.0 { std::thread::sleep(std::time::Duration::from_millis(8)) }
+        // a traced ride runs as fast as it can, like a real one
+        else if dt != 1.0 / 60.0 && trace.is_none() { std::thread::sleep(std::time::Duration::from_millis(8)) }
     }
     a.plug.save_all(); a.plug.quit();
     if !test { if a.grabbed { w.hold(false) } a.cfg.save() }
     Ok(())
 }
 /// `--bench file`: times on the clock on the wall, to compare with other clients measured the same way.
-struct Bench { to: std::fs::File, first: bool, arena: f64, last: f64, next: f64, press: f64, old: i32, left: bool, each: Vec<f64>, waits: Vec<f64> }
+struct Bench { to: std::fs::File, first: bool, arena: f64, last: f64, next: f64, press: f64, old: i32, left: bool, each: Vec<f64>, waits: Vec<f64>, card: Vec<f64>, query: u32 }
 fn ms() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0) }
 impl Bench {
-    fn new(f: &String) -> Bench { Bench { to: std::fs::File::create(f).expect("the bench file"), first: true, arena: 0.0, last: 0.0, next: 0.0, press: 0.0, old: 0, left: false, each: vec![], waits: vec![] } }
+    fn new(f: &String) -> Bench { Bench { to: std::fs::File::create(f).expect("the bench file"), first: true, arena: 0.0, last: 0.0, next: 0.0, press: 0.0, old: 0, left: false, each: vec![], waits: vec![], card: vec![], query: 0 } }
     fn say(&mut self, l: &str) { use std::io::Write; let _ = writeln!(self.to, "{l}"); }
     /// After each finished picture: turns taken so far, -1 without a cycle, -2 when dead. True at the end.
-    fn frame(&mut self, turns: i32, w: &win::Window) -> bool {
+    fn frame(&mut self, turns: i32, w: &win::Window, card: f64) -> bool {
         let t = ms();
         if self.first { self.first = false; self.say(&format!("first {t:.1}")) }
         if self.arena == 0.0 { if turns >= 0 { self.arena = t; self.last = t; self.next = t + 4500.0; self.say(&format!("arena {t:.1}")) } return false }
         if self.press > 0.0 && turns > self.old { self.waits.push(t - self.press); self.press = 0.0 }
         if t - self.press > 300.0 { self.press = 0.0 }
-        if t - self.arena > 4300.0 { self.each.push(t - self.last) }
+        if t - self.arena > 4300.0 { self.each.push(t - self.last); self.card.push(card) }
         self.last = t;
         if t - self.arena > 10500.0 {
             self.each.sort_by(f64::total_cmp); self.waits.sort_by(f64::total_cmp);
             let (e, n, k) = (self.each.clone(), self.each.len(), self.waits.clone());
             self.say(&format!("frames {n} fps {:.0} middle {:.3} p99 {:.3} worst {:.3}", n as f64 * 1000.0 / e.iter().sum::<f64>(), e[n / 2], e[n * 99 / 100], e[n - 1]));
             if !k.is_empty() { self.say(&format!("keys {} middle {:.3} worst {:.3}", k.len(), k[k.len() / 2], k[k.len() - 1])) }
+            self.card.sort_by(f64::total_cmp);
+            self.say(&format!("card middle {:.4} p99 {:.4}", self.card[n / 2], self.card[n * 99 / 100]));
             self.say("end");
             return true;
         }
@@ -545,7 +559,7 @@ impl App {
         if id != self.round.0 || now < self.round.1 - 1.0 { self.cam = None; self.watch = 0; self.bangs.clear(); self.bodies.clear(); self.rims = Rims::default(); audio::silence() }
         self.round = (id, now);
         let online = matches!(g, Game::N(_));
-        let info: Vec<(u8, f64)> = match g { Game::N(c) => c.world.cyc.iter().map(|q| c.players.get(&q.player).map_or((0, 0.0), |p| (if p.gone { 2 } else { p.chat as u8 }, if q.player == c.my_player { 0.0 } else { ((p.ping + c.ping) * 0.5).clamp(c.ping - 0.1, c.ping + 0.1).max(0.0) }))).collect(), Game::L(l) => vec![(0, 0.0); l.world.cyc.len()] };
+        let info: Vec<u8> = match g { Game::N(c) => c.world.cyc.iter().map(|q| c.players.get(&q.player).map_or(0, |p| if p.gone { 2 } else { p.chat as u8 })).collect(), Game::L(l) => vec![0; l.world.cyc.len()] };
         if let Game::N(c) = g { let paint: Vec<Option<[f32; 3]>> = c.world.cyc.iter().map(|q| c.players.get(&q.player).map(|p| valid(c.paint(p), 1.0))).collect(); for (q, p) in c.world.cyc.iter_mut().zip(paint) { if let Some(p) = p { q.color = p } } }
         let w = g.world_mut();
         for i in 0..w.cyc.len() {
@@ -572,9 +586,9 @@ impl App {
         self.bodies.resize_with(w.cyc.len(), Body::default); self.seen.resize(w.cyc.len(), 0.0);
         for (i, c) in w.cyc.iter().enumerate() {
             let b = &mut self.bodies[i];
-            b.chat = info[i].0;
+            b.chat = info[i];
             if !stop { b.step(w, i, dt, now) }
-            b.lag = if online { (b.lag + info[i].1 * dt) / (1.0 + dt) } else { 0.0 };
+            b.lag = if online { c.lag.1 } else { 0.0 };
             b.trail = valid(c.color, 0.5);
         }
         // whom we look at: ourselves, or two seconds after the end someone still riding

@@ -18,6 +18,8 @@ macro_rules! settings {
 settings! {
     speed F f64 = 30.0, "CYCLE_SPEED";
     speed_min F f64 = 0.25, "CYCLE_SPEED_MIN";
+    charity I i32 = 0, "PING_CHARITY_SERVER";
+    lag_offset F f64 = 0.0, "LAG_OFFSET_SERVER";
     chat_len I i32 = 80, "SPAM_MAXLEN";
     vote_time F f64 = 300.0, "VOTING_TIMEOUT";
     vote_time_each F f64 = 0.0, "VOTING_TIMEOUT_PER_VOTER";

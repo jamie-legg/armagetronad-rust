@@ -64,7 +64,7 @@ impl App {
             // a script's own lines are for the one who makes it
             Ask::Log(s) => if s.starts_with("switched off: ") || self.plug.find(&id).is_some_and(|i| self.plug.all[i].folder) { self.con.print(&format!("{id}: {}\n", plain(&s, 300)), self.clock) },
             Ask::Open(u) => http::browse(&u),
-            Ask::Join(a) => self.join(&a),
+            Ask::Join(a) => self.join(&a, &a),
             Ask::Refresh => self.plug.changed = true,
             Ask::Play(n, loud) => if let Some(s) = self.plug.find(&id).and_then(|i| self.plug.all[i].files.get(&n)).and_then(|b| wav(b).ok()) { audio::play(s, loud) },
             Ask::Web { .. } => {}

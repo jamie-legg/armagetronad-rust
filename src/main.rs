@@ -39,6 +39,8 @@ impl Game {
 
 struct App {
     /// a server's question for a password, while its menu is open; and the polls in the open vote menu
+    /// the menus a game was started from
+    back: Vec<Menu>,
     login: Option<login::Request>, polls: Vec<u16>, grabbed: bool,
     notice: Option<(String, f64)>,
     cfg: Cfg, game: Option<Game>, ui: Ui, browser: Option<Browser>, con: Console, title: Option<Option<f64>>, clock: f64,
@@ -73,12 +75,12 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
     let mut b = bench.map(Bench::new);
     if !test { if b.is_none() { audio::start() } if cfg.b("FULLSCREEN") { w.fullscreen() } }
     let mut a = App {
-        plug: plug::Plugins::new(&cfg), plug_at: Default::default(), login: None, polls: vec![], grabbed: false, notice: None, cfg, game: None, ui: Ui::default(), browser: None, con: Console::default(), title: Some(None), clock: 0.0,
+        back: vec![], plug: plug::Plugins::new(&cfg), plug_at: Default::default(), login: None, polls: vec![], grabbed: false, notice: None, cfg, game: None, ui: Ui::default(), browser: None, con: Console::default(), title: Some(None), clock: 0.0,
         cam: None, rims: Rims::default(), bodies: vec![], ids: vec![], bangs: vec![], seen: vec![], watch: 0, watched: 0.0, round: (0, 0.0), fastest: (0.0, String::new()), rows: (vec![], vec![]),
         scores: false, hands: [0; 13], paused: false, dark: 0.0, auto: test && script.is_none(), eat: false, quit: false, shot: false, rng: Rng::new(), frames: (0, 0.0), fps: 60, size: (16, 9), window: true, full: false, history: vec![], past: 0, tab: 0, tab_for: String::new(),
     };
     a.ui.enter("main", &a.cfg);
-    if let Some(s) = server { a.title = None; a.join(&s) } else if test && !menu { a.title = None; a.ride() }
+    if let Some(s) = server { a.title = None; a.join(&s, &s) } else if test && !menu { a.title = None; a.ride() }
     // tests press keys on the hidden window: "0.5 k40;0.8 thello"
     let mut keys: Vec<(f64, String)> = script.map_or(vec![], |s| s.split(';').filter_map(|k| k.split_once(' ')).filter_map(|(t, k)| Some((t.parse().ok()?, k.to_string()))).collect());
     let (mut last, start, mut frames) = (Instant::now(), Instant::now(), 0u32);
@@ -170,20 +172,32 @@ impl App {
         self.fastest = (0.0, String::new()); self.scores = false; self.paused = false; self.dark = 0.0; self.hands = [0; 13]; self.browser = None; self.ui.close();
     }
     fn extra() -> String { std::fs::read_to_string(std::env::current_exe().unwrap_or_default().with_file_name("settings.cfg")).unwrap_or_default() }
-    fn ride(&mut self) { let l = Local::new(&mut self.cfg, &Self::extra()); self.fresh(); self.game = Some(Game::L(Box::new(l))); self.mode() }
+    fn ride(&mut self) { let l = Local::new(&mut self.cfg, &Self::extra()); if self.game.is_none() { self.back = std::mem::take(&mut self.ui.stack) } self.fresh(); self.game = Some(Game::L(Box::new(l))); self.mode() }
     fn mode(&mut self) { self.ui.game = self.game.is_some(); self.ui.net = matches!(self.game, Some(Game::N(_))) }
-    fn join(&mut self, addr: &str) {
+    fn join(&mut self, addr: &str, called: &str) {
         let name = self.cfg.s("PLAYER_1").to_string();
-        self.con.print(&say("network_master_connecting", &[addr]), self.clock);
+        self.con.print(&say("network_connecting_to_server", &[called]), self.clock);
         match Client::connect(addr, &name, self.cfg.color()) {
-            Ok(mut c) => { self.fresh(); c.my = net::Mine::read(&self.cfg); self.game = Some(Game::N(Box::new(c))); self.con.print(&t("network_login_process"), self.clock); self.mode() }
-            Err(e) => self.ui.page = Some(Page { title: t("network_login_failed").trim().into(), text: e, from: 0 }),
+            Ok(mut c) => { self.back = std::mem::take(&mut self.ui.stack); self.fresh(); c.my = net::Mine::read(&self.cfg); self.game = Some(Game::N(Box::new(c))); self.con.print(&t("network_login_process"), self.clock); self.mode() }
+            Err(e) => self.message(t("network_message_timeout_title"), e, 20.0),
         }
     }
+    /// The original's full-screen messages about a connection.
+    fn lost(&mut self, w: net::Why, s: &str) {
+        let k = match w { net::Why::Timeout => "timeout", net::Why::Denied => "denied", net::Why::Late => "lateto", net::Why::Lost => "lostconn", net::Why::Ended => "abortconn" };
+        match w { net::Why::Timeout => self.con.print(&t("network_login_failed_timeout"), self.clock), net::Why::Denied => for k in ["network_login_denial", "network_login_failed"] { self.con.print(&t(k), self.clock) }, _ => {} }
+        self.leave();
+        let mut m = t(&format!("network_message_{k}_inter{}", if w == net::Why::Denied && !s.is_empty() { "2" } else { "" }));
+        if !s.is_empty() { m += &format!("\n\n{}\n{s}", t("network_kill_preface")) }
+        self.message(t(&format!("network_message_{k}_title")), m, 20.0)
+    }
+    fn message(&mut self, title: String, text: String, secs: f64) { self.notice = Some((format!("{text}\n"), self.clock + secs)); self.ui.page = Some(Page { title, text, from: 0 }) }
     fn leave(&mut self) {
         if let Some(Game::N(c)) = &mut self.game { c.quit() }
         self.game = None; self.notice = None; self.fresh(); self.mode(); audio::silence();
-        self.ui.enter("main", &self.cfg);
+        // back to the menu it was started from
+        self.ui.stack = std::mem::take(&mut self.back);
+        if self.ui.stack.is_empty() { self.ui.enter("main", &self.cfg) }
     }
     /// A menu entry was chosen.
     fn act(&mut self, a: &str) {
@@ -194,7 +208,7 @@ impl App {
             ("quit", _) => self.quit = true,
             ("internet", _) => self.browser = Some(Browser::new(&self.cfg, false)),
             ("lan", _) => self.browser = Some(Browser::new(&self.cfg, true)),
-            ("connect", i) => { let (a, p) = (self.cfg.s(&format!("BOOKMARK_{i}_ADDRESS")).trim().to_string(), self.cfg.i(&format!("BOOKMARK_{i}_PORT"))); if !a.is_empty() { self.cfg.save(); self.join(&if a.contains(':') { a } else { format!("{a}:{}", if p > 0 { p } else { 4534 }) }) } }
+            ("connect", i) => { let (a, p) = (self.cfg.s(&format!("BOOKMARK_{i}_ADDRESS")).trim().to_string(), self.cfg.i(&format!("BOOKMARK_{i}_PORT"))); if !a.is_empty() { self.cfg.save(); let n = self.cfg.s(&format!("BOOKMARK_{i}_NAME")).to_string(); let a = if a.contains(':') { a } else { format!("{a}:{}", if p > 0 { p } else { 4534 }) }; self.join(&a, if i == "0" || n.is_empty() { &a } else { &n }) } }
             ("save", _) => { self.cfg.save(); self.ui.stack.pop(); }
             ("load", _) => { self.cfg = Cfg::load(); self.window = true }
             ("defaults", _) => { let d = Cfg::new(); for k in ["SPARKS", "EXPLOSION", "SKY_WOBBLE", "LOWER_SKY", "UPPER_SKY", "HIGH_RIM", "FLOOR_DETAIL", "TEXTURE_MODE_0", "TEXTURE_MODE_1", "TEXTURE_MODE_2", "TEXTURE_MODE_3", "INFINITY_PLANE", "SHOW_FPS"] { self.cfg.set(k, d.s(k)) } }
@@ -355,6 +369,8 @@ impl App {
             // the original's way out, from anywhere
             In::Key(27, _, true) if win::shift() => self.quit = true,
             In::Mouse(y) => { self.plug_at.mouse = y; if self.browser.is_none() { self.ui.point(y, &self.cfg) } }
+            // on the way into a server it stops the attempt
+            In::Key(27, _, true) if matches!(&self.game, Some(Game::N(c)) if !c.seen()) => { self.con.print(&t("network_login_failed_abort"), self.clock); self.leave() }
             In::Blur => { self.hands = [0; 13]; self.ui.up(); if let Some(b) = &mut self.browser { b.up() } }
             In::Key(_, _, true) if self.title == Some(None) => { self.title = Some(Some(self.clock)); self.eat = true }
             In::Char(c) => if self.ui.open() && !c.is_control() { self.menu_key(0, c, 0) },
@@ -368,7 +384,7 @@ impl App {
         if let Some(b) = self.browser.as_mut().filter(|_| self.ui.page.is_none()) {
             match b.key(k, c, &mut self.cfg) {
                 Some(s) if s == "close" => self.browser = None,
-                Some(s) => if let Some(a) = s.strip_prefix("connect ") { let a = a.to_string(); self.join(&a) },
+                Some(s) => if let Some((a, n)) = s.strip_prefix("connect ").and_then(|s| s.split_once(' ')) { self.join(a, n) },
                 None => {}
             }
             return;
@@ -486,7 +502,11 @@ impl App {
         self.clock += dt;
         self.frames.0 += 1; self.frames.1 += dt;
         if self.frames.1 >= 1.0 { self.fps = (self.frames.0 as f64 / self.frames.1).round() as u32; self.frames = (0, 0.0) }
-        if let Some(b) = self.browser.as_mut().filter(|_| self.ui.page.is_none()) { b.repeat(&mut self.cfg) }
+        if let Some(b) = self.browser.as_mut().filter(|_| self.ui.page.is_none()) {
+            b.poll(&self.cfg); b.repeat(&mut self.cfg);
+            for l in b.lines.drain(..) { self.con.print(&l, self.clock) }
+            if let Some(k) = b.fail.take() { self.message(t(&format!("{k}_title")), t(&format!("{k}_inter")), if k.ends_with("denied") { 20.0 } else { 3600.0 }) }
+        }
         // a server's full-screen message goes when it is read or its time is up, and then into the console
         if let Some((s, end)) = self.notice.take() { if self.ui.page.is_some() && self.clock < end { self.notice = Some((s, end)) } else { self.ui.page = None; self.con.print(&s, self.clock) } }
         if let Out::Set(k) = self.ui.repeat(&mut self.cfg, self.clock) { self.changed(&k) }
@@ -503,17 +523,19 @@ impl App {
                 if c.name != want.0 { c.name = want.0.into() } if c.team_name != want.1 { c.team_name = want.1.into() }
                 c.my = net::Mine::read(&self.cfg);
                 c.color = self.cfg.color(); c.spectator = self.cfg.b("SPECTATOR_MODE_1") || self.notice.is_some(); c.chatting = self.ui.open();
-                let was = c.phase.clone();
+                let (was, seen) = (c.phase.clone(), c.seen());
                 c.poll();
-                if was == Phase::Login && c.phase == Phase::Play { self.con.print(&t("network_login_sync"), clock) }
+                if was == Phase::Login && c.phase == Phase::Play { for s in browser::entry(c.me()).into_iter().chain([t("network_connecting_gamestate")]) { self.con.print(&s, clock) } }
+                if !seen && c.seen() { self.con.print(&t("network_syncing_gamestate"), clock) }
+                if c.seen() && self.cam.is_none() && c.stats.rounds == 0 { self.con.center(&t("network_login_sync"), 0.0, clock) }
                 if auto { autopilot(c, &mut self.rng) }
-                if let Phase::Over(s) = &c.phase { over = Some(s.clone()) }
+                if let Phase::Over(w, s) = &c.phase { over = Some((*w, s.clone())) }
             }
         }
         audio::MOST.store(self.cfg.i("SOUND_SOURCES").max(2) as usize, std::sync::atomic::Ordering::Relaxed);
         let g = self.game.as_mut().unwrap();
         for s in g.say() { match s { Say::Con(s) => self.con.print(&s, clock), Say::Chat(n, s) => if !self.plug.live { self.con.print(&s, clock) } else if let Some(s) = self.plug.chat(&n, s) { self.con.print(&s, clock) }, Say::Center(s, t) => self.con.center(&s, t, clock), Say::Page(a, b, t) => { self.scores = false; self.notice = Some((format!("{a}\n{b}\n"), clock + t)); self.ui.page = Some(Page { title: a, text: b, from: 0 }) } } }
-        if let Some(s) = over { self.leave(); self.ui.page = Some(Page { title: t("network_login_failed").trim().into(), text: s, from: 0 }); return }
+        if let Some((w, s)) = over { return self.lost(w, &s) }
         self.rows = g.rows();
         self.settle();
         let Some(g) = &mut self.game else { return };
@@ -609,8 +631,11 @@ impl App {
         let height = match self.ui.stack.last().map(|m| &*m.id) { Some("con") => 20, Some("say") => 15, Some(_) => 2, None => 7 };
         match &self.game {
             None => {
-                let q = |k| c.f(k) as f32; backdrop(r, clock, [q("FLOOR_RED"), q("FLOOR_GREEN"), q("FLOOR_BLUE"), 1.0]);
-                if let Some(b) = self.browser.as_mut().filter(|_| self.ui.page.is_none()) { b.draw(r, &self.cfg, clock, dt as f32, self.ui.frame); self.ui.frame = self.ui.frame.wrapping_add(1) }
+                // while a list is fetched there is only the console
+                let busy = self.browser.as_ref().is_some_and(|b| b.loading) && self.ui.page.is_none();
+                if !busy { let q = |k| c.f(k) as f32; backdrop(r, clock, [q("FLOOR_RED"), q("FLOOR_GREEN"), q("FLOOR_BLUE"), 1.0]) }
+                if busy { self.con.draw(r, &self.cfg, clock, 100, true) }
+                else if let Some(b) = self.browser.as_mut().filter(|_| self.ui.page.is_none()) { b.draw(r, clock, dt as f32, self.ui.frame); self.ui.frame = self.ui.frame.wrapping_add(1) }
                 else if self.title != Some(None) { if self.plug.live { plug_draw(&mut self.plug, r, c"on_frame_menu") } self.ui.draw(r, &self.cfg, clock, dt as f32) }
                 if let Some(t0) = self.title {
                     let a = t0.map_or(1.0, |t| 1.0 - (clock - t) as f32);
@@ -667,7 +692,7 @@ fn nettest(addr: &str, secs: f64) {
     let (mut last, mut zig, mut rng) = (0.0, 6.0, Rng::new());
     while c.real() < secs {
         c.poll();
-        if let Phase::Over(r) = &c.phase { println!("over: {r}"); return }
+        if let Phase::Over(w, r) = &c.phase { println!("over: {w:?} {r}"); return }
         for s in c.out.drain(..) { match s { Say::Con(s) | Say::Chat(_, s) => println!("  > {s}"), Say::Center(s, _) => println!("  >> {s}"), Say::Page(a, b, _) => println!("  == {a}\n{b}") } }
         autopilot(&mut c, &mut rng);
         // now and then four quick turns, faster than the turn delay allows

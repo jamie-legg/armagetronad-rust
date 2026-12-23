@@ -46,7 +46,7 @@ impl Console {
             r.text(0.0, cfg.f("CM_LOCY") as f32, cw * 4.0 * k, ch * 4.0 * k, &self.center.clone(), 0, [1.0, 1.0, 1.0, a], None, Codes::Use);
         }
         if !cfg.b("TEXT_OUT") && !force { return }
-        if self.custom < now - 5.0 && self.last + 2.0 < now && self.top < self.lines.len() { self.top += 1; self.last = now }
+        if height < 100 && self.custom < now - 5.0 && self.last + 2.0 < now && self.top < self.lines.len() { self.top += 1; self.last = now }
         let max = cfg.i("CONSOLE_ROWS_MAX").min((1.7 / ch) as i32 - 1).max(1) as usize;
         let height = height.max(cfg.i("CONSOLE_ROWS").max(0) as usize).min(max);
         self.height = height;

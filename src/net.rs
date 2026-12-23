@@ -6,7 +6,10 @@ use std::sync::mpsc::{channel, Receiver};
 use std::time::Instant;
 
 #[derive(PartialEq, Clone, Debug)]
-pub enum Phase { Login, Play, Over(String) }
+pub enum Phase { Login, Play, Over(Why, String) }
+/// How it ended, and what the server said about it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Why { Timeout, Denied, Late, Lost, Ended }
 
 #[derive(Clone, Default)]
 pub struct Player { pub name: String, pub rgb: [u16; 3], pub score: i32, pub ping: f64, pub team: u16, pub chat: bool, pub spectating: bool, pub gone: bool, pub ai: bool }
@@ -41,7 +44,7 @@ pub struct Stats { pub syncs: u32, pub worst_fix: f64, pub sum_fix: f64, pub tur
 
 pub struct Client {
     sock: UdpSocket, addr: SocketAddr, t0: Instant,
-    pub phase: Phase, me: u16, next_id: u16, last_rx: f64, last_login: f64, start: f64, salt: [u16; 8],
+    pub phase: Phase, me: u16, next_id: u16, last_rx: f64, next_login: f64, start: f64, salt: [u16; 8],
     unacked: Vec<Sent>, acks: Vec<u16>, high: u16, recent: VecDeque<u16>, packet: Vec<u16>,
     pub ping: f64, pvar: f64,
     ids: VecDeque<u16>, asked: f64,
@@ -100,7 +103,7 @@ impl Client {
         sock.set_nonblocking(true).map_err(|e| e.to_string())?;
         let mut r = Rng::new();
         Ok(Client {
-            sock, addr, t0: Instant::now(), phase: Phase::Login, me: 0, next_id: 17, last_rx: 0.0, last_login: -1.0, start: 0.0,
+            sock, addr, t0: Instant::now(), phase: Phase::Login, me: 0, next_id: 17, last_rx: 0.0, next_login: 0.0, start: 0.0,
             salt: std::array::from_fn(|_| r.u() as u16),
             unacked: vec![], acks: vec![], high: 0, recent: VecDeque::new(), packet: vec![], ping: 0.1, pvar: 0.05,
             ids: VecDeque::new(), asked: -9.0, state: 0, state_next: 0, clock: None, synced: None, count: 0, fetching: None,
@@ -111,6 +114,9 @@ impl Client {
             my: Mine::default(), version: 0, told_user: None, ask: None, votes: vec![], muted: BTreeSet::new(), ended: false,
         })
     }
+    pub fn me(&self) -> u16 { self.me }
+    /// The server has told us of its game.
+    pub fn seen(&self) -> bool { self.state_next != 0 }
     pub fn real(&self) -> f64 { self.t0.elapsed().as_secs_f64() }
     /// Current game time; negative while the round counts down.
     pub fn now(&self) -> f64 { self.clock.map_or(-5.0, |(off, sp)| self.real() * sp + off + self.lag.smooth) }
@@ -159,10 +165,10 @@ impl Client {
     }
 
     pub fn poll(&mut self) {
-        if let Phase::Over(_) = self.phase { return }
+        if let Phase::Over(..) = self.phase { return }
         let t = self.real();
         self.pace(t - self.last_poll); self.last_poll = t;
-        if self.phase == Phase::Login && t - self.last_login > 0.25 { self.last_login = t; self.login() }
+        if self.phase == Phase::Login && t >= self.next_login { self.next_login = t + if self.next_login == 0.0 { 0.05 } else { 0.25 }; self.login() }
         let mut b = [0u8; 4096];
         for _ in 0..500 {
             let (n, from) = match self.sock.recv_from(&mut b) {
@@ -176,9 +182,9 @@ impl Client {
             for (desc, id, data) in msgs { self.message(desc, id, &data) }
         }
         let quiet = t - self.last_rx.max(self.start);
-        if quiet > if self.phase == Phase::Login { 6.0 } else { 30.0 } {
-            self.phase = Phase::Over(if self.me == 0 { "The server does not answer.".into() } else { "The connection was lost.".into() });
-        }
+        if self.phase == Phase::Login { if t > 5.0 { self.phase = Phase::Over(Why::Timeout, String::new()) } }
+        else if quiet > 30.0 { self.phase = Phase::Over(Why::Lost, String::new()) }
+        else if t > 35.0 && self.list.is_none() && !self.seen() { self.phase = Phase::Over(Why::Late, String::new()) }
         if self.phase == Phase::Play { self.run() }
         self.flush_acks();
         let wait = (self.ping * 1.2 + self.pvar * 2.0 + 0.02).clamp(0.03, 1.0);
@@ -214,7 +220,7 @@ impl Client {
                     }
                 }
             }
-            3 => { let s = r.str(); self.phase = Phase::Over(if s.is_empty() { "The server refused the connection.".into() } else { s }) }
+            3 => { let s = r.str(); self.phase = Phase::Over(if self.me == 0 { Why::Denied } else { Why::Ended }, if s.is_empty() { tell("network_kill_unknown", &[]) } else { s }) }
             5 if self.phase == Phase::Login && !data.is_empty() => {
                 self.me = r.u();
                 r.int(); self.version = r.int();
@@ -224,7 +230,7 @@ impl Client {
                 self.ask_ids();
                 self.send(25, vec![]);
             }
-            7 if self.me != 0 => self.phase = Phase::Over("The server closed the connection.".into()),
+            7 if self.me != 0 => self.phase = Phase::Over(Why::Ended, String::new()),
             8 => { let s = r.str(); self.say(&s) }
             9 => { let s = r.str(); if !s.is_empty() { self.out.push(Say::Center(s, 2.0)) } }
             20 => while !r.end() {

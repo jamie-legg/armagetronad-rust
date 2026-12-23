@@ -310,26 +310,45 @@ misc_menuwrap_help	What happens if you are at the top of the menu and press up?
 misc_menuwrap_text	Menu Wrap:
 misc_textout_help	Toggles the display of text messages (chat, status info...) on the screen. Forced on for network games.
 misc_textout_text	Text Output:
+network_connecting_gamestate	Waiting for gamestate...\n
+network_connecting_to_server	Connecting to \1...\n
 network_custjoin_help	Lets you enter a server to connect to manually.
 network_custjoin_port_help	The network port the server listens on; must match the corresponding option set on the server you wish to join.
 network_custjoin_port_text	Server Port:
 network_custjoin_text	Custom Connect
+network_kill_preface	Reason given by server:
+network_kill_unknown	No reason was given.
+network_login_denial	Got login denial...\n
+network_login_done	Done!\n
 network_login_failed	Login failed.\n
+network_login_failed_abort	Login failed: Aborted.\n
+network_login_failed_timeout	Login failed: Timeout.\n
 network_login_process	Login information sent. Waiting for reply...\n
+network_login_relabeling	Relabeling NetObjects...\n
+network_login_success	Login Succeeded. User Nr. \1 \n
 network_login_sync	Syncing with server...\n
+network_login_sync2	Syncing again...\n
 network_master_browserhelp	Press "Enter" to connect to this server, "p" to refresh a single server, "r" to refresh the whole list, "+/-" to set the score bias for this server, "cursor left/right" to change the sorting key, or "b" to add the server to your bookmarks. "m" toggles mates filtering.
 network_master_connecting	Connecting to \1...\n
+network_master_denied_inter	The master server denied your login attempt. That usually means it is full. Try again later.
+network_master_denied_title	Master login denied
 network_master_downgrage	Server is outdated
 network_master_filter	Search:
+network_master_finish	Received \1 servers.\n
 network_master_full	Full
 network_master_noserver	Sorry, no server found :-(
 network_master_ping	Ping
 network_master_players	Players:
 network_master_players_empty	Empty
 network_master_polling	Polling...
+network_master_reqlist	Requesting server list...\n
 network_master_score	Score
 network_master_serverinfo	Version: \1\nURI    : \2\nOptions: \3\n
 network_master_servername	Server Name
+network_master_status	Receiving server \1...\n
+network_master_timeout_inter	The master servers could not be reached and the server list could not be updated. You'll browse the old list for now.\n\nThe most likely reason for this is a problem with your network. Please check\n- that you have a working internet connection: point your web browser to www.armagetronad.net to test.\n- that your firewall, if you have one, does not block our traffic. To test whether this is your problem, disable your firewall and try again. If it then works, you should re-enable the firewall, but allow Armagetron traffic specifically: Armagetron uses UDP and usually ports 4533 to 4540. Personal firewalls also have the possibility to block connections based on program names; make sure that armagetronad(.exe) is unblocked.\nIf you don't control parts of the network connection, say because you're at a public WLAN hot spot or in a company or school network, chances are the owner of the network purposefully blocks UDP traffic. You'll need to talk to the owner, then.\nA last possible, but unlikely, cause is that the master server infrastructure is currently down completely. Visit the forums at forums3.armagetronad.net or the IRC channel #armagetron on irc.oftc.net to see if anyone else has this problem currently.
+network_master_timeout_retry	One of the master servers did not answer. Trying next one...\n
+network_master_timeout_title	Master servers do not answer
 network_master_unknown	Unknown Server
 network_master_unreachable	Unreachable
 network_master_upgrage	Upgrade needed
@@ -340,6 +359,17 @@ network_menu_internet_text	Online Multiplayer
 network_menu_lan_help	Connect to a server on your local network.
 network_menu_lan_text	LAN Multiplayer
 network_menu_text	Multiplayer
+network_message_abortconn_inter	The server terminated our connection.
+network_message_abortconn_title	Connection terminated
+network_message_denied_inter	The server you wanted to connect to denied your login attempt.\nThat usually means it is full.
+network_message_denied_inter2	The server you wanted to connect to denied your login attempt.
+network_message_denied_title	Login denied
+network_message_lateto_inter	Connection to the server was initially successful; however, synchronising the gamestate failed.\nJust try again!
+network_message_lateto_title	Timeout
+network_message_lostconn_inter	The network connection to the server was lost. This may be due to a real network failure (Ethernet-cable plugged out, modem lost link, ...) or because of a server crash (That would be bad, so please send a bug report if it happens.)
+network_message_lostconn_title	Connection lost
+network_message_timeout_inter	The server you wanted to connect to did not answer for ten seconds.\nIt is probably down or unreachable, or you mistyped its name in the "custom connect" menu.
+network_message_timeout_title	Server does not answer
 network_opts_axesindicator_help	The axes indicator is meant to show the directions the cycle can turn to as lines going out from the cycle. Good on servers with changing configs so you know what to expect before you turn.
 network_opts_axesindicator_text	Axes Indicator:
 network_opts_help	Configures your network preferences.
@@ -356,6 +386,7 @@ network_opts_pingchar_text	Ping Charity:
 network_opts_predict_help	In a network game, this extrapolates the cycles' movement. Leaving it disabled makes the graphics smoother, enabling it gives you a better image of the actual situation. I leave it disabled; the Lag-O-Meter is a good substitute for prediction. This is always disabled in server mode.
 network_opts_predict_text	Prediction:
 network_opts_text	Network Setup
+network_syncing_gamestate	Received! Syncing gamestate...\n
 password_help	Password setting
 performance_tweaks_menu	Performance Tweaks
 performance_tweaks_menu_help	Settings that may improve game performance, but do not work on all systems.

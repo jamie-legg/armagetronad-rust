@@ -1,19 +1,33 @@
 //! The original server browser: asks a master server for the list, then every server for its details.
+//! Two threads talk to the network, so neither waits for a picture: one to a master, one to the servers.
 use crate::{cfg::*, hud::to, menu::*, net::{Client, Phase}, render::*, text::*, wire::*};
+use std::collections::VecDeque;
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
-use std::sync::mpsc::{channel, Receiver};
-use std::time::Instant;
+use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+use std::time::{Duration, Instant};
 
 const MASTERS: [&str; 4] = ["master1.armagetronad.org:4533", "master2.armagetronad.org:4533", "master3.armagetronad.net:4533", "master4.armagetronad.net:4533"];
 /// The newest protocol version this client speaks.
 const OURS: i32 = 18;
+/// How long a master may take to let us in, and how long we listen for servers near us.
+const PATIENCE: f64 = 2.5;
+const NEAR: f64 = 0.25;
+/// Between two questions to servers; before one is asked again; and how often (the original: 25 ms, 0.5 s, 4).
+const GAP: Duration = Duration::from_millis(5);
+const AGAIN: Duration = Duration::from_millis(500);
+const TIMES: u8 = 4;
+
+/// What the threads report.
+enum News { Line(String), Found(String, u16), Listed, Failed(&'static str), Answer(SocketAddr, f64, Vec<u16>), Silent(SocketAddr) }
+enum Ask { One(SocketAddr), Near(String, u16, u16) }
 
 #[derive(Clone, Default)]
-pub struct Server { pub addr: String, at: Option<SocketAddr>, pub name: String, users: i32, most: i32, low: i32, high: i32, release: String, names: String, options: String, url: String, ping: f64, sent: Option<f64>, tries: u8, known: bool, bias: i32, score: i32, kept: bool }
+pub struct Server { pub addr: String, at: Option<SocketAddr>, pub name: String, users: i32, most: i32, low: i32, high: i32, release: String, names: String, options: String, url: String, ping: f64, known: bool, silent: bool, missed: u8, listed: bool, bias: i32, score: i32, kept: bool }
 impl Server {
-    fn dead(&self) -> bool { !self.known && self.tries >= 4 && self.sent.is_none() }
+    fn dead(&self) -> bool { self.silent && !self.known || self.missed >= 4 }
     fn polling(&self) -> bool { !self.known && !self.dead() }
     fn rate(&mut self) {
+        if !self.known { return }
         let mut s = 100.0;
         if self.ping > 0.1 { s -= (self.ping - 0.1) * 300.0 }
         if let Some(n) = usize::try_from(self.users).ok().and_then(|u| [-100.0, 0.0, 100.0, 250.0, 300.0, 300.0, 250.0, 100.0].get(u)) { s += n }
@@ -27,89 +41,162 @@ impl Server {
         if !r.end() { self.low = r.int(); self.high = r.int(); self.release = r.str() }
         if !r.end() { self.most = r.int() }
         if !r.end() { self.names = r.str(); self.options = r.str().chars().take(240).collect(); self.url = r.str().chars().take(75).collect() }
-        self.known = true; self.sent = None;
+        self.known = true; self.silent = false; self.missed = 0;
+    }
+    /// The line kept until next time: the list is there at once, and the good servers are asked first.
+    fn line(&self) -> String { [&self.addr, &self.bias.to_string(), &self.score.to_string(), &self.missed.to_string(), &self.name, &self.release, &self.url].map(|s| s.replace(['\t', '\n', '\r'], " ")).join("\t") }
+    fn kept(l: &str) -> Option<Server> {
+        let v: Vec<&str> = l.split('\t').collect();
+        let [addr, bias, score, missed, name, release, url] = v[..] else { return None };
+        Some(Server { at: Some(addr.parse().ok()?), addr: addr.into(), bias: bias.parse().ok()?, score: score.parse().ok()?, missed: missed.parse().ok()?, name: name.into(), release: release.into(), url: url.into(), ping: 10.0, ..Default::default() })
     }
 }
+fn shelf() -> std::path::PathBuf { std::env::current_exe().unwrap_or_default().with_file_name("servers.txt") }
 
-pub struct Browser { ports: (u16, u16), rep: Option<(u32, char, f64, f64)>, pub m: Menu, all: Vec<Server>, show: Vec<usize>, sock: Option<UdpSocket>, t0: Instant, list: Option<Receiver<Vec<(String, u16)>>>, find: String, key: usize, sorted: f64, last_key: f64, last_refresh: f64, want: f32, seen: f64, lan: Option<String>, friends: bool }
+pub struct Browser {
+    rep: Option<(u32, char, f64, f64)>, pub m: Menu, all: Vec<Server>, show: Vec<usize>, t0: Instant, find: String, key: usize, sorted: f64, last_key: f64, last_refresh: f64, last_poll: f64, want: f32, seen: f64, friends: bool,
+    lan: Option<(String, u16, u16)>, news: Receiver<News>, ask: Sender<Ask>,
+    /// still fetching the list: the console has the screen
+    pub loading: bool, found: usize,
+    /// for the console, and a message for the whole screen
+    pub lines: Vec<String>, pub fail: Option<&'static str>,
+}
 
+/// "Receiving server 10..." and so on: the count as the original reports it, some way behind.
+fn count(n: usize, told: &mut usize) -> Option<String> {
+    if n <= *told + 9 { return None }
+    let s = say("network_master_status", &[&told.to_string()]);
+    *told = n / 10 * 10;
+    Some(s)
+}
 /// Logs in to one master after the other until one hands out its list.
-fn masters() -> Vec<(String, u16)> {
-    let first = Instant::now().elapsed().subsec_nanos() as usize ^ std::process::id() as usize;
-    for i in 0..4 {
-        let Ok(mut c) = Client::connect(MASTERS[(first + i) % 4], "", [0; 3]) else { continue };
+fn masters(tx: Sender<News>, own: String) -> Option<()> {
+    let all = if own.is_empty() { MASTERS.to_vec() } else { vec![own.as_str()] };
+    let first = Instant::now().elapsed().subsec_nanos() as usize ^ std::process::id() as usize ^ std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_micros() as usize);
+    let line = |s: &str| tx.send(News::Line(s.into())).ok();
+    for i in 0..all.len() {
+        let k = (first + i) % all.len();
+        if i > 0 { line(&t("network_master_timeout_retry"))? }
+        line(&say("network_master_connecting", &[&format!("Master Server {}", k + 1)]))?;
+        let Ok(mut c) = Client::connect(all[k], "", [0; 3]) else { continue };
+        line(&t("network_login_process"))?;
         c.list = Some(vec![]);
-        let (mut n, mut quiet) = (0, Instant::now());
+        let (mut n, mut told, mut quiet, mut inside) = (0, 10, Instant::now(), false);
         while c.real() < 60.0 {
             c.poll();
-            let k = c.list.as_ref().unwrap().len();
-            if k != n { n = k; quiet = Instant::now() }
-            if matches!(c.phase, Phase::Over(_)) || n > 0 && quiet.elapsed().as_secs_f32() > 4.0 { break }
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            if c.me() != 0 && !inside { inside = true; quiet = Instant::now(); for s in entry(c.me()) { line(&s)? } line(&t("network_master_reqlist"))? }
+            let l = c.list.as_ref().unwrap();
+            for (a, p) in &l[n..] {
+                if a.parse::<std::net::IpAddr>().is_ok() { tx.send(News::Found(a.clone(), *p)).ok()? }
+                else {
+                    // the few that come as names are looked up aside
+                    let (tx, a, p) = (tx.clone(), a.clone(), *p);
+                    std::thread::spawn(move || if let Some(q) = (a.as_str(), p).to_socket_addrs().ok().and_then(|mut q| q.find(|q| q.is_ipv4())) { let _ = tx.send(News::Found(q.ip().to_string(), p)); });
+                }
+            }
+            if l.len() > n { n = l.len(); quiet = Instant::now(); if let Some(s) = count(n, &mut told) { line(&s)? } }
+            if matches!(c.phase, Phase::Over(..)) || !inside && c.real() > PATIENCE || inside && quiet.elapsed().as_secs_f64() > 4.0 { break }
+            std::thread::sleep(Duration::from_millis(1));
         }
+        let refused = !inside && matches!(c.phase, Phase::Over(..));
         c.quit();
-        let l = c.list.take().unwrap();
-        if !l.is_empty() {
-            // the few that come as names are looked up here, aside from the picture
-            return l.into_iter().map(|(n, p)| if n.parse::<std::net::IpAddr>().is_ok() { (n, p) } else { ((n.as_str(), p).to_socket_addrs().ok().and_then(|mut a| a.find(|a| a.is_ipv4())).map_or(n, |a| a.ip().to_string()), p) }).collect()
-        }
+        if n > 0 { line(&say("network_master_finish", &[&n.to_string()]))?; return tx.send(News::Listed).ok() }
+        if refused { return tx.send(News::Failed("network_master_denied")).ok() }
     }
-    vec![]
+    tx.send(News::Failed("network_master_timeout")).ok()
+}
+/// What the original says while it enters a server.
+pub fn entry(me: u16) -> [String; 5] { [say("network_login_success", &[&me.to_string()]), t("network_login_sync"), t("network_login_relabeling"), t("network_login_sync2"), t("network_login_done")] }
+
+/// Asks servers one after the other, and again those that do not answer.
+fn asker(sock: UdpSocket, rx: Receiver<Ask>, tx: Sender<News>) -> Option<()> {
+    let (mut wait, mut open, mut near) = (VecDeque::new(), Vec::<(SocketAddr, u8, Instant)>::new(), None);
+    let (mut next, mut b) = (Instant::now(), [0u8; 4096]);
+    let send = |d: u16, a: SocketAddr| { let _ = sock.send_to(&packet(d), a); };
+    loop {
+        let quiet = wait.is_empty() && open.is_empty() && near.is_none_or(|t: Instant| t.elapsed().as_secs() > 10);
+        let mut a = if quiet { near = None; Some(rx.recv().ok()?) } else { None };
+        loop {
+            match a.take().map_or_else(|| rx.try_recv(), Ok) {
+                Ok(Ask::One(a)) => { wait.retain(|w: &(SocketAddr, u8)| w.0 != a); open.retain(|o| o.0 != a); wait.push_back((a, 0)) }
+                Ok(Ask::Near(a, lo, hi)) => { near = Some(Instant::now()); for p in lo..=hi.max(lo) { if let Some(a) = (a.as_str(), p).to_socket_addrs().ok().and_then(|mut a| a.next()) { send(52, a) } } }
+                Err(TryRecvError::Empty) => break,
+                Err(_) => return None,
+            }
+        }
+        let now = Instant::now();
+        if now >= next { if let Some((a, n)) = wait.pop_front() { send(53, a); open.push((a, n + 1, Instant::now())); next = now + GAP } }
+        loop {
+            let (n, from) = match sock.recv_from(&mut b) { Ok(x) => x, Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break, Err(_) => continue };
+            for (desc, _, d) in split(&b[..n]).0 {
+                if desc == 50 && near.is_some() { tx.send(News::Found(from.ip().to_string(), from.port())).ok()? }
+                if desc == 51 { if let Some(i) = open.iter().position(|o| o.0 == from) { let o = open.remove(i); tx.send(News::Answer(from, o.2.elapsed().as_secs_f64(), d)).ok()? } }
+            }
+        }
+        for i in (0..open.len()).rev() { if open[i].2.elapsed() > AGAIN { let (a, n, _) = open.remove(i); if n < TIMES { wait.push_back((a, n)) } else { tx.send(News::Silent(a)).ok()? } } }
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }
 
 impl Browser {
     pub fn new(cfg: &Cfg, lan: bool) -> Browser {
         let mut m = Menu::new("browser", "Server Browser".into());
-        m.below = 0.1;
+        m.below = 0.1; m.sel = 0;
         let port = |k| cfg.i(k).clamp(1024, 65535) as u16;
-        let mut b = Browser { ports: (port("PORT_MIN"), port("PORT_MAX").min(port("PORT_MIN").saturating_add(200))), rep: None, m, all: vec![], show: vec![], sock: UdpSocket::bind("0.0.0.0:0").ok(), t0: Instant::now(), list: None, find: String::new(), key: 3, sorted: -9.0, last_key: 0.0, last_refresh: -9.0, want: -0.9, seen: 0.0, lan: lan.then(|| cfg.s("LAN_ADDRESS").to_string()), friends: cfg.b("ENABLE_FRIENDS") };
-        if let Some(s) = &b.sock { let _ = s.set_nonblocking(true); let _ = s.set_broadcast(true); }
-        b.ask_list(); b.sort(cfg); b
+        let ((tx, news), (ask, rx)) = (channel(), channel());
+        if let Ok(s) = UdpSocket::bind("0.0.0.0:0") {
+            let _ = s.set_nonblocking(true); let _ = s.set_broadcast(true);
+            let tx = tx.clone();
+            std::thread::spawn(move || asker(s, rx, tx));
+        }
+        let near = lan.then(|| (cfg.s("LAN_ADDRESS").to_string(), port("PORT_MIN"), port("PORT_MAX").min(port("PORT_MIN").saturating_add(200))));
+        let mut b = Browser { rep: None, m, all: vec![], show: vec![], t0: Instant::now(), find: String::new(), key: 3, sorted: -9.0, last_key: 0.0, last_refresh: -9.0, last_poll: -9.0, want: -0.9, seen: 0.0, friends: cfg.b("ENABLE_FRIENDS"), lan: near, news, ask, loading: true, found: 0, lines: vec![], fail: None };
+        if lan { b.lines.push(t("network_master_reqlist")); b.call() } else {
+            // those we know are asked while the master is still busy, the best ones first
+            b.all = std::fs::read_to_string(shelf()).unwrap_or_default().lines().filter_map(Server::kept).collect();
+            b.all.sort_by_key(|s| -s.score);
+            b.ask_all();
+            let own = cfg.s("MASTER_SERVER").to_string();
+            std::thread::spawn(move || masters(tx, own));
+        }
+        b.sort(cfg); b
     }
     fn now(&self) -> f64 { self.t0.elapsed().as_secs_f64() }
-    fn ask_list(&mut self) {
-        if self.lan.is_some() { self.call_lan(); return }
-        let (tx, rx) = channel();
-        std::thread::spawn(move || { let _ = tx.send(masters()); });
-        self.list = Some(rx);
+    fn call(&self) { if let Some((a, lo, hi)) = &self.lan { let _ = self.ask.send(Ask::Near(a.clone(), *lo, *hi)); } }
+    fn ask_all(&mut self) { for s in &mut self.all { s.silent = false; if let Some(a) = s.at { let _ = self.ask.send(Ask::One(a)); } } }
+    fn find(&mut self, a: SocketAddr) -> Option<&mut Server> { self.all.iter_mut().find(|s| s.at == Some(a)) }
+    pub fn give(&mut self, n: &str, p: u16) {
+        let addr = format!("{n}:{p}");
+        self.found += 1;
+        if let Some(s) = self.all.iter_mut().find(|s| s.addr == addr) { s.listed = true; return }
+        let Ok(at) = addr.parse() else { return };
+        self.all.push(Server { name: addr.clone(), at: Some(at), addr, ping: 10.0, score: -10000, listed: true, ..Default::default() });
+        let _ = self.ask.send(Ask::One(at));
     }
-    fn call_lan(&mut self) { if let (Some(s), Some(a)) = (&self.sock, &self.lan) { for p in self.ports.0..=self.ports.1.max(self.ports.0) { let _ = s.send_to(&packet(52), (a.as_str(), p)); } } }
-    /// For tests: servers without asking anybody.
-    pub fn give(&mut self, l: Vec<(String, u16)>) {
-        for (n, p) in l {
-            let addr = format!("{n}:{p}");
-            if n.is_empty() || self.all.iter().any(|s| s.addr == addr) { continue }
-            self.all.push(Server { name: addr.clone(), at: addr.parse().ok(), addr, ping: 10.0, ..Default::default() });
-        }
-    }
-    fn poll(&mut self, cfg: &Cfg) {
-        let now = self.now();
-        if let Some(l) = self.list.as_ref().and_then(|r| r.try_recv().ok()) { self.list = None; self.give(l); self.sort(cfg) }
-        let Some(sock) = &self.sock else { return };
-        let mut b = [0u8; 4096];
-        let mut fresh = vec![];
-        for _ in 0..200 {
-            let (n, from) = match sock.recv_from(&mut b) { Ok(x) => x, Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break, Err(_) => continue };
-            for (desc, _, d) in split(&b[..n]).0 {
-                let mut r = Rd::new(&d);
-                if desc == 50 && self.lan.is_some() { fresh.push((from.ip().to_string(), from.port())) }
-                if desc == 51 {
-                    let _ = (r.int(), r.str());
-                    if let Some(s) = self.all.iter_mut().find(|s| s.at == Some(from)) { if let Some(t) = s.sent { s.ping = now - t; s.read(&mut r); s.rate() } }
+    /// Takes in what the threads have to tell.
+    pub fn poll(&mut self, cfg: &Cfg) {
+        while let Ok(n) = self.news.try_recv() {
+            match n {
+                News::Line(s) => if self.loading { self.lines.push(s) },
+                News::Found(a, p) => { self.give(&a, p); if !self.loading { self.sorted = -9.0 } }
+                News::Listed => {
+                    // what the master no longer has goes, unless we like it
+                    self.all.retain_mut(|s| s.listed || s.bias > 0 && { s.bias -= 10; true });
+                    self.save(); self.enter(cfg)
                 }
+                News::Failed(w) => if self.loading { self.fail = Some(w); self.enter(cfg) },
+                News::Answer(a, ping, d) => if let Some(s) = self.find(a) { let mut r = Rd::new(&d); let _ = (r.int(), r.str()); s.ping = ping; s.read(&mut r); s.rate() },
+                News::Silent(a) => if let Some(s) = self.find(a) { s.silent = true; s.missed = s.missed.saturating_add(1) },
             }
         }
-        // no more than ten questions are on their way at once
-        let mut open = self.all.iter().filter(|s| s.sent.is_some_and(|t| now - t < 1.0)).count();
-        for s in &mut self.all {
-            if s.sent.is_some_and(|t| now - t >= 1.0) { s.sent = None }
-            let Some(a) = s.at else { s.tries = 4; continue };
-            if s.known || s.sent.is_some() || s.tries >= 4 || open >= 10 { continue }
-            s.tries += 1; s.sent = Some(now); open += 1;
-            let _ = sock.send_to(&packet(53), a);
-        }
-        if !fresh.is_empty() { self.give(fresh); self.sort(cfg) }
+        if self.lan.is_some() && self.loading && self.now() > NEAR { let n = self.found; self.lines.push(say("network_master_finish", &[&n.to_string()])); self.enter(cfg) }
+        if self.loading { return }
+        if self.now() - self.sorted > 2.0 { self.sort(cfg) }
+        if self.lan.is_some() && self.now() - self.seen > 10.0 { self.seen = self.now(); self.call() }
     }
+    /// The list is complete, or there will not be a newer one: the menu opens.
+    fn enter(&mut self, cfg: &Cfg) { if self.loading { self.loading = false; self.seen = self.now(); self.sort(cfg); self.m.sel = 0 } }
+    fn save(&self) { if self.lan.is_none() && !cfg!(test) { let _ = std::fs::write(shelf(), self.all.iter().map(|s| s.line() + "\n").collect::<String>()); } }
     fn sort(&mut self, cfg: &Cfg) {
         let keep = self.m.sel.checked_sub(1).and_then(|i| self.show.get(i)).copied();
         self.sorted = self.now();
@@ -123,8 +210,8 @@ impl Browser {
         self.show = if with.is_empty() && find.is_empty() { (0..self.all.len()).collect() } else { with };
         let a = &self.all;
         let key = self.key;
-        self.show.sort_by(|x, y| { let (p, q) = (&a[*x], &a[*y]); let rank = |s: &Server| s.dead() as u8 * 2 + s.polling() as u8;
-            rank(p).cmp(&rank(q)).then(match key { 0 => plain(&p.name).to_lowercase().cmp(&plain(&q.name).to_lowercase()), 1 => p.ping.total_cmp(&q.ping), 2 => q.users.cmp(&p.users), _ => q.score.cmp(&p.score) }) });
+        self.show.sort_by(|x, y| { let (p, q) = (&a[*x], &a[*y]);
+            match key { 0 => p.dead().cmp(&q.dead()).then_with(|| plain(&p.name).to_lowercase().cmp(&plain(&q.name).to_lowercase())), 1 => p.ping.total_cmp(&q.ping), 2 => q.users.cmp(&p.users), _ => q.score.cmp(&p.score).then(p.dead().cmp(&q.dead())) }.then(p.polling().cmp(&q.polling())) });
         while self.m.items.len() < self.show.len().max(1) + 1 { self.m.add(Kind::Note, String::new(), String::new()) }
         self.m.items.truncate(self.show.len().max(1) + 1);
         if let Some(k) = keep.and_then(|k| self.show.iter().position(|i| *i == k)) { self.m.sel = k + 1 }
@@ -136,8 +223,9 @@ impl Browser {
         let now = self.now();
         if let Some((k, c, at, rate)) = self.rep { if now >= at { self.act(k, c, cfg); self.rep = Some((k, c, now + rate, (rate * 0.71).max(0.05))) } }
     }
-    /// The answer is `connect ADDRESS` or `close`.
+    /// The answer is `connect ADDRESS NAME` or `close`.
     pub fn key(&mut self, k: u32, c: char, cfg: &mut Cfg) -> Option<String> {
+        if self.loading { if k == 27 { self.enter(cfg) } return None }
         if k == 0 && self.m.sel == 0 || matches!(k, 8 | 0x21 | 0x22 | 0x25..=0x28 | 0x2E) { self.rep = Some((k, c, self.now() + 0.2, 0.2 * 0.71)) } else if k == 13 || k == 27 { self.rep = None }
         self.act(k, c, cfg)
     }
@@ -159,14 +247,14 @@ impl Browser {
             0x25 | 0x27 => { self.key = (self.key + if k == 0x25 { 3 } else { 1 }) % 4; self.sort(cfg) }
             0x24 => self.m.sel = 0,
             0x23 => self.m.sel = n - 1,
-            13 => return on.map(|i| format!("connect {}", self.all[i].addr)),
+            13 => return on.map(|i| format!("connect {} {}", self.all[i].addr, self.all[i].name)),
             8 if text => if self.m.cur > 0 { self.m.cur -= 1; find.remove(self.m.cur); self.find = find.iter().collect(); self.sort(cfg) },
             0x2E if text => if self.m.cur < find.len() { find.remove(self.m.cur); self.find = find.iter().collect(); self.sort(cfg) },
             _ if text => if c >= ' ' && (c as u32) < 256 && find.len() < 64 { find.insert(self.m.cur, c); self.m.cur += 1; self.find = find.iter().collect(); self.sort(cfg) },
-            0x52 => if self.now() - self.last_refresh > 2.0 { self.last_refresh = self.now(); for s in &mut self.all { s.known = false; s.tries = 0; s.sent = None } if self.all.is_empty() || self.lan.is_some() { self.ask_list() } },
+            0x52 => if self.now() - self.last_refresh > 2.0 { self.last_refresh = self.now(); self.ask_all(); self.call() },
             0x4D => { self.friends = !self.friends; self.sort(cfg) }
-            _ => if let Some(s) = on.map(|i| &mut self.all[i]) { match c {
-                'p' => { s.known = false; s.tries = 0; s.sent = None }
+            _ => if let Some(s) = on.and_then(|i| self.all.get_mut(i)) { match c {
+                'p' => if let (Some(a), true) = (s.at, self.last_key - self.last_poll > 0.5) { s.silent = false; self.last_poll = self.last_key; let _ = self.ask.send(Ask::One(a)); },
                 '+' => { s.bias += 10; s.rate() }
                 '-' => { s.bias -= 10; s.rate() }
                 'b' => {
@@ -180,9 +268,7 @@ impl Browser {
         }
         None
     }
-    pub fn draw(&mut self, r: &mut Renderer, cfg: &Cfg, clock: f64, ts: f32, frame: u32) {
-        self.poll(cfg);
-        if self.now() - self.sorted > 2.0 { self.sort(cfg); if self.lan.is_some() && self.now() - self.seen > 10.0 { self.seen = self.now(); self.call_lan() } }
+    pub fn draw(&mut self, r: &mut Renderer, clock: f64, ts: f32, frame: u32) {
         let bottom = (self.m.below - 1.0 - if self.m.below - 1.0 > self.want { ts } else { 0.0 }).max(self.want);
         self.m.below = bottom + 1.0;
         self.m.scroll(ts);
@@ -205,7 +291,7 @@ impl Browser {
                     r.text((l.chars().count() + 1) as f32 * 0.018 - 0.9, y, 0.025 * asp, 0.05, &self.find.clone(), -1, c, cur, Codes::Use);
                 }
                 _ => match self.show.get(i - 1).map(|k| &self.all[*k]) {
-                    None => row(r, y, c, &t(if self.list.is_some() { "network_master_polling" } else { "network_master_noserver" }), "", "", ""),
+                    None => row(r, y, c, &t("network_master_noserver"), "", "", ""),
                     Some(s) => {
                         let (score, mut users, mut ping) = if s.polling() { (t("network_master_polling"), String::new(), String::new()) } else if s.dead() { (t("network_master_unreachable"), String::new(), String::new()) }
                             else if s.low > OURS { (t("network_master_upgrage"), String::new(), String::new()) } else if s.high < 0 { (t("network_master_downgrage"), String::new(), String::new()) }
@@ -236,6 +322,8 @@ impl Browser {
         self.want = ((-0.85 + space - 0.15) / 0.6).clamp(-0.9, 0.25);
     }
 }
+/// Names, scores and what was learned since are there next time.
+impl Drop for Browser { fn drop(&mut self) { if !self.all.is_empty() { self.save() } } }
 fn packet(desc: u16) -> Vec<u8> { [desc, 0, 0, 0].iter().flat_map(|w| w.to_be_bytes()).collect() }
 /// One line of the list in the original's columns.
 fn row(r: &mut Renderer, y: f32, c: C4, name: &str, score: &str, users: &str, ping: &str) {
@@ -260,13 +348,34 @@ mod tests {
         let mut s = Server { ping: 0.2, ..Default::default() }; s.read(&mut r); s.rate();
         assert_eq!((plain(&s.name).as_str(), s.users, s.most, s.names.as_str(), s.score), ("Red", 3, 16, "a\nb\nc\n", 320));
     }
+    #[test] fn a_server_is_kept_for_the_next_time() {
+        let s = Server { addr: "127.0.0.1:4534".into(), bias: 10, score: 320, missed: 1, name: "0xff0000Red\tone".into(), url: "u".into(), ..Default::default() };
+        let k = Server::kept(&s.line()).unwrap();
+        assert_eq!((k.at.unwrap().port(), k.bias, k.score, k.missed, k.name.as_str(), k.url.as_str(), k.polling()), (4534, 10, 320, 1, "0xff0000Red one", "u", true));
+        assert!(Server::kept("x\ty").is_none());
+    }
+    #[test] fn servers_are_asked_until_they_answer() {
+        // one that answers the third question, and one that never does
+        let (a, dead) = (UdpSocket::bind("127.0.0.1:0").unwrap(), UdpSocket::bind("127.0.0.1:0").unwrap());
+        let (c, p) = (Cfg::new(), a.local_addr().unwrap().port());
+        std::thread::spawn(move || { let mut b = [0; 99]; let mut from = None; for _ in 0..3 { from = Some(a.recv_from(&mut b).unwrap().1) }
+            let mut d = vec![]; put_int(&mut d, 4534); put_str(&mut d, ""); put_str(&mut d, "Red"); put_int(&mut d, 3);
+            let w: Vec<u16> = [51, 0, d.len() as u16].into_iter().chain(d).chain([0]).collect();
+            a.send_to(&w.iter().flat_map(|w| w.to_be_bytes()).collect::<Vec<_>>(), from.unwrap()).unwrap(); });
+        let mut b = Browser::new(&c, true);
+        b.give("127.0.0.1", p); b.give("127.0.0.1", dead.local_addr().unwrap().port()); b.enter(&c);
+        while b.now() < 2.3 { b.poll(&c); std::thread::sleep(Duration::from_millis(5)) }
+        assert!(b.all[0].known && b.all[0].name == "Red" && b.all[0].ping < 0.2 && b.all[1].dead(), "{} {} {}", b.all[0].name, b.all[0].ping, b.all[1].silent);
+    }
     #[test] fn typing_filters_the_list() {
         let mut c = Cfg::new(); let mut b = Browser::new(&c, true);
-        b.give(vec![("10.0.0.1".into(), 4534), ("10.0.0.2".into(), 4535)]); b.sort(&c);
+        for i in [1, 2, 2] { b.give(&format!("127.0.0.{i}"), 1 + i) }
+        b.enter(&c);
         assert_eq!(b.show.len(), 2);
-        for k in "4535".chars() { b.key(k as u32, k, &mut c); }
+        b.m.sel = 0;
+        for k in ".2:".chars() { b.key(k as u32, k, &mut c); }
         assert_eq!(b.show.len(), 1);
         b.key(0x28, '\0', &mut c);
-        assert_eq!(b.key(13, '\0', &mut c), Some("connect 10.0.0.2:4535".into()));
+        assert_eq!(b.key(13, '\0', &mut c), Some("connect 127.0.0.2:3 127.0.0.2:3".into()));
     }
 }

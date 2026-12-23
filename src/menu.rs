@@ -3,6 +3,28 @@ use crate::{binds, cfg::*, render::*, text::*};
 
 const TABLE: &str = include_str!("menus.txt");
 const TH: f32 = 0.11;
+/// What plugins change: menus in place of those of the same name, colours, and a mouse that works in here.
+#[derive(Clone, Copy)]
+pub struct Dress { title: C4, text: [f32; 3], on: [f32; 3], help: [f32; 3], arrows: [f32; 3], pub mouse: bool }
+const PLAIN: Dress = Dress { title: WHITE, text: [1.0; 3], on: [0.8, 0.3, 0.3], help: [1.0; 3], arrows: [1.0, 0.2, 0.2], mouse: false };
+thread_local! { static LAID: std::cell::RefCell<std::rc::Rc<str>> = std::cell::RefCell::new(TABLE.into()); static DRESS: std::cell::Cell<Dress> = const { std::cell::Cell::new(PLAIN) }; }
+pub fn dressed() -> Dress { DRESS.with(|d| d.get()) }
+pub fn dress(s: &crate::plug::pack::Style) {
+    let mut d = PLAIN;
+    for (k, c) in &s.colors { match &**k { "title" => d.title = [c[0], c[1], c[2], 1.0], "text" => d.text = *c, "selected" => d.on = *c, "help" => d.help = *c, _ => d.arrows = *c } }
+    d.mouse = s.mouse == Some(true);
+    crate::win::MOUSE.store(d.mouse, std::sync::atomic::Ordering::Relaxed);
+    DRESS.with(|x| x.set(d))
+}
+/// Is this menu one of the table?
+pub fn laid(id: &str) -> bool { let s = format!("= {id} "); LAID.with(|l| l.borrow().lines().any(|l| l.starts_with(&s))) }
+/// Takes the menus of `more` in place of the client's own; the last of a name counts.
+pub fn lay(more: &str) {
+    let mut all: Vec<(&str, Vec<&str>)> = vec![];
+    for l in TABLE.lines().chain(more.lines()) { if let Some(r) = l.strip_prefix("= ") { let id = r.split(' ').next().unwrap_or(""); all.retain(|m| m.0 != id); all.push((id, vec![])) } if let Some(m) = all.last_mut() { m.1.push(l) } }
+    let s: Vec<&str> = all.into_iter().flat_map(|m| m.1).collect();
+    LAID.with(|x| *x.borrow_mut() = if more.is_empty() { TABLE.into() } else { s.join("\n").into() })
+}
 
 pub enum Kind {
     Sub(String), Do(String), Exit, Note,
@@ -30,7 +52,8 @@ impl Menu {
         let name = cfg.s("PLAYER_1").to_string();
         let mut m = Menu::new(id, String::new());
         let mut on = false;
-        for l in TABLE.lines() {
+        let table = LAID.with(|l| l.borrow().clone());
+        for l in table.lines() {
             let mut w: Vec<&str> = l.split(' ').collect();
             if w[0] == "=" {
                 on = w[1] == id;
@@ -44,10 +67,11 @@ impl Menu {
             let k = w[1].to_string();
             match w[0] {
                 ">" => {
-                    let title = TABLE.lines().find_map(|l| l.strip_prefix(&format!("= {k} "))).unwrap_or("").split(' ').next().unwrap_or("");
+                    let title = table.lines().find_map(|l| l.strip_prefix(&format!("= {k} "))).unwrap_or("").split(' ').next().unwrap_or("");
                     let text = match &*k { "keys_player" => t("player_input_text"), "keys_camera" => t("player_camera_input_text"), "keys_global" => t("misc_global_key_text"), "play" if game => t("game_menu_ingame_text"), _ => say(title, &["1"]) };
                     m.add(Kind::Sub(k), text, say(w[2], &["1"]))
                 }
+                "!" if k.starts_with("plug:") => { let (id, page) = k[5..].split_once(':').unwrap_or((&k[5..], "")); if crate::plug::app::shows(id) { m.add(Kind::Do(format!("plug:page {id} {page}")), t(w[2]), t(w[3])) } }
                 "!" => m.add(Kind::Do(k), t(w[2]), t(w[3])),
                 "t" => m.add(Kind::Toggle(k), t(w[2]), t(w[3])),
                 "c" => m.add(Kind::Color(k), t(w[2]), t(w[3])),
@@ -60,7 +84,7 @@ impl Menu {
         }
         let text = |k: String| Kind::Text(k, 128, false);
         match id {
-            "main" => { m.title = if game { t("ingame_menu_text") } else { say("main_menu_text", &["0.2.9-r"]) }; if game { m.add(Kind::Exit, t("ingame_menu_exit_text"), t("ingame_menu_exit_help")) } else { m.add(Kind::Do("quit".into()), t("main_menu_exit_text"), t("main_menu_exit_help")) } return m }
+            "main" => { if !m.items.iter().any(|i| matches!(&i.kind, Kind::Do(a) if a == "plugins")) { m.add(Kind::Do("plugins".into()), t("plugins"), t("plugins_help")) } m.title = if game { t("ingame_menu_text") } else { say("main_menu_text", &["0.2.9-r"]) }; if game { m.add(Kind::Exit, t("ingame_menu_exit_text"), t("ingame_menu_exit_help")) } else { m.add(Kind::Do("quit".into()), t("main_menu_exit_text"), t("main_menu_exit_help")) } return m }
             "play" if game => m.title = t("game_menu_ingame_text"),
             "keys_player" => keys(&mut m, binds::PLAYER),
             "keys_camera" => keys(&mut m, binds::CAMERA),
@@ -217,6 +241,21 @@ impl Ui {
         }
         Out::None
     }
+    /// The entry under the mouse, if it can be chosen.
+    fn under(m: &Menu, y: f32) -> Option<usize> { (0..m.items.len()).find(|i| (m.y(*i) - y).abs() < TH * 0.5 && !matches!(m.items[*i].kind, Kind::Note)) }
+    /// The mouse moved: what it is on is chosen. Only for plugins that ask for it.
+    pub fn point(&mut self, y: f32, cfg: &Cfg) {
+        if self.page.is_some() || self.grab.is_some() || self.typing() || !(-0.7..0.8).contains(&y) { return }
+        if let Some(m) = self.stack.last_mut() { if let Some(i) = Self::under(m, y) { if i != m.sel { m.sel = i; if let Kind::Text(k, ..) = &m.items[i].kind { m.cur = cfg.s(k).chars().count() } } } }
+    }
+    /// A mouse button in a menu as the key it stands for: left chooses, right goes back, or down for a value; the wheel moves.
+    pub fn click(&self, b: u16, y: f32) -> u32 {
+        if self.page.is_some() { return if b == 0x204 { 0x26 } else if b == 0x205 { 0x28 } else { 13 } }
+        let Some(m) = self.stack.last() else { return 0 };
+        let value = matches!(m.items[m.sel].kind, Kind::Num(..) | Kind::Pick(..) | Kind::Color(_));
+        let on = Self::under(m, y) == Some(m.sel);
+        match b { 0x201 if on => if value { 0x27 } else { 13 }, 0x203 if on && value => 0x25, 0x203 => 27, 0x204 => 0x26, 0x205 => 0x28, _ => 0 }
+    }
     pub fn draw(&mut self, r: &mut Renderer, cfg: &Cfg, now: f64, ts: f32) {
         self.frame = self.frame.wrapping_add(1);
         let asp = aspect_w(r.size);
@@ -233,12 +272,13 @@ impl Ui {
         let w = 0.05 * r.size.1 as f32 / r.size.0 as f32 * 4.0 / 3.0;
         let (top, bot) = (if m.is_line() { -0.7 } else { 0.7 }, -1.0 + m.below);
         if let Kind::Color(_) = m.items[m.sel].kind { let c = crate::scene::valid(cfg.color().map(|c| c as f32 / 15.0), 1.0); r.rect(0.8, -0.98, 0.98, -0.8, [c[0], c[1], c[2], 1.0]) }
+        let d = dressed();
         let glow = 1.0 + 0.3 * (now * 10.0).sin() as f32;
         for (i, it) in m.items.iter().enumerate() {
             let (y, on) = (m.y(i), i == m.sel);
             let mut a = 1.0;
             if !on { if y <= bot || y >= top { continue } if y < bot + 0.1 { a = (y - bot) / 0.1 } if y > top - 0.1 { a = (top - y) / 0.1 } }
-            let c = if on { [0.8 * glow, 0.3 * glow, 0.3 * glow, 1.0] } else { [1.0, 1.0, 1.0, a] };
+            let c = if on { [d.on[0] * glow, d.on[1] * glow, d.on[2] * glow, 1.0] } else { [d.text[0], d.text[1], d.text[2], a] };
             let mut cur = None;
             let mut codes = Codes::Use;
             let v = match &it.kind {
@@ -260,13 +300,13 @@ impl Ui {
             r.text(m.center - 0.02, y, w, TH, &it.text, 1, c, None, Codes::Use);
             r.text(m.center + 0.02, y, w, TH, &v, -1, c, cur, codes);
         }
-        r.text(0.0, top + TH * 1.2, 0.05 * 1.2 * asp, TH * 1.2, &m.title, 0, WHITE, None, Codes::Use);
+        r.text(0.0, top + TH * 1.2, 0.05 * 1.2 * asp, TH * 1.2, &m.title, 0, d.title, None, Codes::Use);
         if m.is_line() { return }
         arrows(r, m.y(m.items.len() - 1) < bot + 0.1, m.y(0) > top, top, bot, now);
         let it = &m.items[m.sel];
         let mut help = it.help.clone();
         if let Kind::Pick(k, v) = &it.kind { if let Some(i) = pick(cfg, k, v) { help = format!("{help}\n{}", v[i].2) } }
-        let mut f = Field::new(r.size, -0.95, bot - 0.04, CW * asp, CH);
+        let mut f = Field::new(r.size, -0.95, bot - 0.04, CW * asp, CH).color(d.help, 1.0);
         f.width = (if matches!(it.kind, Kind::Color(_)) { 1.7 } else { 1.9 } / f.cw) as i32;
         r.write(&mut f, &help, Codes::Use);
     }
@@ -276,8 +316,9 @@ pub fn arrows(r: &mut Renderer, down: bool, up: bool, top: f32, bot: f32, now: f
     let mut arrow = |y: f32, d: f32| {
         const S: f32 = 0.05;
         let p = [(0.0, 2.0 * d), (1.0, 0.0), (0.3, 0.0), (0.3, -2.0 * d), (-0.3, -2.0 * d), (-0.3, 0.0), (-1.0, 0.0)].map(|(x, k)| [0.9 + x * S, y + k * S, 0.0]);
+        let c = dressed().arrows; let c = [c[0], c[1], c[2], 0.5];
         r.flat(T::None);
-        for i in 0..7 { r.line(p[i], p[(i + 1) % 7], [1.0, 0.2, 0.2, 0.5], [1.0, 0.2, 0.2, 0.5], false) }
+        for i in 0..7 { r.line(p[i], p[(i + 1) % 7], c, c, false) }
     };
     if down && now as i64 % 2 != 0 { arrow(bot + 0.1, -1.0) }
     if up && now as i64 % 2 == 0 { arrow(top, 1.0) }

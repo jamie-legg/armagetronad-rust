@@ -24,6 +24,8 @@ that file once you store one. Passwords stored by another client are not taken o
 - `maps/`: `.aamap.xml` files in their usual folders. Maps from servers are kept here too.
 - `screenshots/`: made by the screenshot key.
 
+- `plugins/`: plugins, one file or folder each. [PLUGINS.md](PLUGINS.md) says how to make them; `samples/` has three. With none on, the game is as it was.
+
 ## Not in it
 Left out on purpose: split screen with players 2 to 4, and hosting a game for others. Riding alone against computer riders stays.
 
@@ -34,6 +36,8 @@ The computer riders carry the original names and colours but think with simpler 
 
 ## Build and test
 `cargo build --release` and `cargo test --release` (no crates are used).
+The plugins' script language, Lua 5.4 in `src/lua`, is C, so a `gcc` is needed: MSYS2's mingw64 is found by itself, another one by its path in `RCL_CC`.
+`python src/plug/test/packages.py folder`, then the tests with `RCL_PACKAGES=folder`, also reads a few hundred damaged plugins.
 `rcl.exe --nettest host:port seconds` rides on a server without a window.
 `rcl.exe --shot file.bmp seconds [--menu]` makes a picture without showing a window.
 

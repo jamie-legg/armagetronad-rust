@@ -1,0 +1,3 @@
+my_page	Interface
+my_page_help	The page of this plugin.
+game_menu_start_text	Ride Alone

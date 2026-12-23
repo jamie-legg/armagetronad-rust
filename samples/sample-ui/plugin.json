@@ -1,0 +1,11 @@
+{
+  "id": "sample-ui",
+  "name": "Sample: Interface",
+  "version": "1.0.0",
+  "api": 2,
+  "author": "RCL",
+  "licence": "CC0-1.0",
+  "summary": "Short menus, a mouse in the menus, and two presets.",
+  "permissions": ["menu", "settings", "hud", "game", "sound"],
+  "actions": [{ "id": "speed", "name": "Show or hide the speed" }]
+}

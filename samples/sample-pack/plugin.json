@@ -1,0 +1,10 @@
+{
+  "id": "sample-pack",
+  "name": "Sample: Pack",
+  "version": "1.0.0",
+  "api": 2,
+  "author": "RCL",
+  "licence": "CC0-1.0",
+  "summary": "Switches both samples on together.",
+  "needs": ["sample-ui 1.0.0", "sample-ranked 1.0.0"]
+}

@@ -20,9 +20,17 @@ const FS: &str = "#version 120\nuniform sampler2D s;varying vec2 t;varying vec4 
 
 pub struct Renderer {
     pub gl: Gl, u_m: i32, tex: [u32; 12], cyc: HashMap<[u8; 3], [u32; 2]>, art: [(i32, i32, Vec<u8>); 2],
-    v: Vec<f32>, cmd: Vec<Cmd>, pub mode: Mode, pub size: (i32, i32), off: u32, filter: [i32; 4],
+    v: Vec<f32>, cmd: Vec<Cmd>, pub mode: Mode, pub size: (i32, i32), off: u32, filter: [i32; 4], plug: HashMap<(String, String), u32>,
     pub models: [Vec<[[f32; 8]; 3]>; 3],
 }
+/// The pictures, and whether each repeats sideways and upwards.
+static PICTURES: [(T, &[u8], bool, bool); 11] = [
+    (T::Font, include_bytes!("tex/font.png"), true, false), (T::FontX, include_bytes!("tex/font_extra.png"), true, false), (T::FontS, include_bytes!("tex/font_s.png"), true, false),
+    (T::Floor, include_bytes!("tex/floor.png"), true, true), (T::FloorA, include_bytes!("tex/floor_a.png"), true, true), (T::FloorB, include_bytes!("tex/floor_b.png"), true, true),
+    (T::Rim, include_bytes!("tex/rim_wall.png"), true, false), (T::Wall, include_bytes!("tex/dir_wall.png"), true, false), (T::Sky, include_bytes!("tex/sky.png"), true, true),
+    (T::Shadow, include_bytes!("tex/shadow.png"), false, false), (T::Title, include_bytes!("tex/title.jpg"), false, false),
+];
+static ART: [&[u8]; 2] = [include_bytes!("tex/cycle_body.png"), include_bytes!("tex/cycle_wheel.png")];
 /// Reads an old style .mod file: position, texture place and smooth normal of every corner.
 fn model(t: &str) -> Vec<[[f32; 8]; 3]> {
     let (mut v, mut f) = (vec![], vec![]);
@@ -68,16 +76,11 @@ impl Renderer {
             (gl.PixelStorei)(0xD05, 1);
             let mut tex = [0; 12]; (gl.GenTextures)(12, tex.as_mut_ptr());
             let get = |b: &[u8]| tex::decode(b).ok_or("Windows could not decode the game's pictures.".to_string());
-            let art = [get(include_bytes!("tex/cycle_body.png"))?, get(include_bytes!("tex/cycle_wheel.png"))?];
-            let r = Renderer { gl, u_m, tex, cyc: HashMap::new(), art, v: vec![], cmd: vec![], mode: Mode { tex: 0, add: false, test: false, write: false, near: false, line: false, world: false }, size: (1, 1), off: 0, filter: [0; 4],
+            let art = [get(ART[0])?, get(ART[1])?];
+            let r = Renderer { gl, u_m, tex, cyc: HashMap::new(), art, v: vec![], cmd: vec![], mode: Mode { tex: 0, add: false, test: false, write: false, near: false, line: false, world: false }, size: (1, 1), off: 0, filter: [0; 4], plug: HashMap::new(),
                 models: [model(include_str!("models/cycle_body.mod")), model(include_str!("models/cycle_rear.mod")), model(include_str!("models/cycle_front.mod"))] };
             r.upload(tex[0], &(1, 1, vec![255; 4]), true, true);
-            for (t, b, s, v) in [
-                (T::Font, &include_bytes!("tex/font.png")[..], true, false), (T::FontX, include_bytes!("tex/font_extra.png"), true, false), (T::FontS, include_bytes!("tex/font_s.png"), true, false),
-                (T::Floor, include_bytes!("tex/floor.png"), true, true), (T::FloorA, include_bytes!("tex/floor_a.png"), true, true), (T::FloorB, include_bytes!("tex/floor_b.png"), true, true),
-                (T::Rim, include_bytes!("tex/rim_wall.png"), true, false), (T::Wall, include_bytes!("tex/dir_wall.png"), true, false), (T::Sky, include_bytes!("tex/sky.png"), true, true),
-                (T::Shadow, include_bytes!("tex/shadow.png"), false, false), (T::Title, include_bytes!("tex/title.jpg"), false, false),
-            ] { r.upload(tex[t as usize], &get(b)?, s, v) }
+            for (t, b, s, v) in PICTURES { r.upload(tex[t as usize], &get(b)?, s, v) }
             Ok(r)
         }
     }
@@ -90,6 +93,22 @@ impl Renderer {
             (g.GenerateMipmap)(0xDE1);
         }
     }
+    /// A plugin's picture in place of one of the original's, in the order of plug::look::PICTURES; None: the original again.
+    pub fn skin(&mut self, i: usize, p: Option<tex::Picture>) {
+        if i >= PICTURES.len() { let i = i - PICTURES.len(); if let Some(p) = p.or_else(|| tex::decode(ART[i])) { self.art[i] = p; self.cyc.clear() } return }
+        let (t, b, s, v) = PICTURES[i];
+        if let Some(p) = p.or_else(|| tex::decode(b)) { self.upload(self.tex[t as usize], &p, s, v) }
+    }
+    /// A picture a plugin draws itself; kept until its plugin stops.
+    pub fn picture(&mut self, plugin: &str, name: &str, file: &[u8]) -> u32 {
+        let k = (plugin.to_string(), name.to_string());
+        if let Some(t) = self.plug.get(&k) { return *t }
+        let mut t = 0;
+        if let Ok(p) = crate::plug::pack::png(file) { unsafe { (self.gl.GenTextures)(1, &mut t) } self.upload(t, &p, false, false); self.set_filter(t, 0x2703) }
+        self.plug.insert(k, t);
+        t
+    }
+    pub fn forget(&mut self) { for (_, t) in self.plug.drain() { unsafe { (self.gl.DeleteTextures)(1, &t) } } }
     /// Texture filters by the original's groups: floor, wall, object, font. Same numbers as TEXTURE_MODE_n.
     pub fn filters(&mut self, f: [i32; 4]) {
         if f == self.filter { return }

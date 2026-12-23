@@ -91,6 +91,7 @@ impl Lag {
 fn after(a: u16, b: u16) -> bool { let d = a.wrapping_sub(b); d > 0 && d < 10000 }
 
 impl Client {
+    pub fn address(&self) -> String { self.addr.to_string() }
     pub fn connect(server: &str, name: &str, color: [u16; 3]) -> Result<Client, String> {
         let s = server.trim();
         let full = if s.contains(':') { s.to_string() } else { format!("{s}:4534") };
@@ -298,7 +299,11 @@ impl Client {
             if self.my.bright && !n.is_empty() { s = s.replace(&n, &format!("{}{n}0xffff7f", hex(p.rgb.map(|x| (x as f32 / 15.0).min(1.0))))) }
             if p.team == 0 { s = tell("spectator_console_decoration", &[]) + " " + &s } else if !up(o) { s = tell("dead_console_decoration", &[]) + " " + &s }
         }
+        let from = self.out.len();
         self.say(&(s + "\n"));
+        // plugins may have a say in chat, and in nothing else
+        let n = self.players.get(&o).map_or(String::new(), |p| plain(&p.name));
+        for x in self.out.iter_mut().skip(from) { if let Say::Con(l) = x { *x = Say::Chat(n.clone(), std::mem::take(l)) } }
     }
     /// Can this server log players in at all?
     pub fn can_log_in(&self) -> bool { self.version >= 15 }

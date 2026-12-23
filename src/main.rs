@@ -1,5 +1,5 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
-mod audio; mod binds; mod browser; mod camera; mod cfg; mod gl; mod hud; mod local; mod login; mod map; mod math; mod menu; mod net; mod render; mod scene; mod settings; mod sim; mod tex; mod text; mod win; mod wire;
+mod audio; mod binds; mod browser; mod camera; mod cfg; mod gl; mod hud; mod local; mod login; mod map; mod math; mod menu; mod net; mod plug; mod render; mod scene; mod settings; mod sim; mod tex; mod text; mod win; mod wire;
 use audio::Kind as Snd;
 use browser::Browser;
 use camera::*;
@@ -9,6 +9,7 @@ use local::{Local, Say};
 use math::*;
 use menu::*;
 use net::{Client, Phase};
+use plug::app::plug_draw;
 use render::*;
 use scene::*;
 use sim::*;
@@ -41,6 +42,7 @@ struct App {
     login: Option<login::Request>, polls: Vec<u16>, grabbed: bool,
     notice: Option<(String, f64)>,
     cfg: Cfg, game: Option<Game>, ui: Ui, browser: Option<Browser>, con: Console, title: Option<Option<f64>>, clock: f64,
+    plug: plug::Plugins, plug_at: plug::app::Track,
     cam: Option<Cam>, rims: Rims, bodies: Vec<Body>, ids: Vec<u16>, bangs: Vec<Bang>, seen: Vec<f64>, watch: u16, watched: f64, round: (u32, f64), fastest: (f64, String), rows: (Vec<Row>, Vec<TeamRow>),
     scores: bool, hands: [i8; 13], paused: bool, dark: f32, auto: bool, eat: bool, quit: bool, shot: bool, rng: Rng, frames: (u32, f64), fps: u32, size: (i32, i32), window: bool, full: bool, history: Vec<String>, past: usize, tab: usize, tab_for: String,
 }
@@ -49,6 +51,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let flag = |n: &str| args.iter().position(|a| a == n);
     if let (Some(0), [_, a, t, ..]) = (flag("--nettest"), &args[..]) { return nettest(a, t.parse().unwrap_or(20.0)) }
+    if let (Some(0), [_, p, ..]) = (flag("--plugin-check"), &args[..]) { let r = plug::check(p); println!("{}", r.as_ref().map_or_else(|e| e.as_str(), |_| "ok")); std::process::exit(r.is_err() as i32) }
     // an option we do not know must never open a window
     if let Some(o) = args.iter().find(|a| a.starts_with('-') && !["--shot", "--menu", "--bench", "--script", "--size"].contains(&a.as_str())) { return println!("unknown option {o}") }
     let shot = flag("--shot").map(|i| (args.get(i + 1).cloned().unwrap_or("shot.bmp".into()), args.get(i + 2).and_then(|s| s.parse::<f64>().ok()).unwrap_or(6.0)));
@@ -70,7 +73,7 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
     let mut b = bench.map(Bench::new);
     if !test { if b.is_none() { audio::start() } if cfg.b("FULLSCREEN") { w.fullscreen() } }
     let mut a = App {
-        login: None, polls: vec![], grabbed: false, notice: None, cfg, game: None, ui: Ui::default(), browser: None, con: Console::default(), title: Some(None), clock: 0.0,
+        plug: plug::Plugins::new(&cfg), plug_at: Default::default(), login: None, polls: vec![], grabbed: false, notice: None, cfg, game: None, ui: Ui::default(), browser: None, con: Console::default(), title: Some(None), clock: 0.0,
         cam: None, rims: Rims::default(), bodies: vec![], ids: vec![], bangs: vec![], seen: vec![], watch: 0, watched: 0.0, round: (0, 0.0), fastest: (0.0, String::new()), rows: (vec![], vec![]),
         scores: false, hands: [0; 13], paused: false, dark: 0.0, auto: test && script.is_none(), eat: false, quit: false, shot: false, rng: Rng::new(), frames: (0, 0.0), fps: 60, size: (16, 9), window: true, full: false, history: vec![], past: 0, tab: 0, tab_for: String::new(),
     };
@@ -89,6 +92,7 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
         // pictures of a local ride are made with fixed steps, so they do not depend on the machine
         let dt = if test && !matches!(a.game, Some(Game::N(_))) && a.browser.is_none() { 1.0 / 60.0 } else { real.min(0.2) };
         a.update(dt);
+        a.plugins(dt);
         if !test { let g = a.cfg.b("MOUSE_GRAB"); if g || a.grabbed { a.grabbed = g; w.hold(g) } }
         if a.quit { break }
         let (ww, hh) = if test { size } else { w.size() };
@@ -114,6 +118,7 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
         }
         else if dt != 1.0 / 60.0 { std::thread::sleep(std::time::Duration::from_millis(8)) }
     }
+    a.plug.save_all(); a.plug.quit();
     if !test { if a.grabbed { w.hold(false) } a.cfg.save() }
     Ok(())
 }
@@ -222,6 +227,7 @@ impl App {
             ("join", i) => { self.spectate(false); if let (Some(Game::N(c)), Ok(i)) = (&mut self.game, i.parse()) { c.team(Some(i)) } self.ui.close() }
             ("spectate", _) => { self.spectate(true); self.ui.close() }
             ("login", _) => self.log_in(true),
+            ("plugins" | "plug", _) => self.plug_act(a),
             ("nologin", _) => self.log_in(false),
             ("auth", _) => { if let Some(Game::N(c)) = &mut self.game { c.identify(true) } self.ui.close(); self.con.print(&t("player_authenticate_action"), self.clock) }
             ("vote", _) => self.vote(),
@@ -348,9 +354,11 @@ impl App {
             In::Close => self.quit = true,
             // the original's way out, from anywhere
             In::Key(27, _, true) if win::shift() => self.quit = true,
+            In::Mouse(y) => { self.plug_at.mouse = y; if self.browser.is_none() { self.ui.point(y, &self.cfg) } }
             In::Blur => { self.hands = [0; 13]; self.ui.up(); if let Some(b) = &mut self.browser { b.up() } }
             In::Key(_, _, true) if self.title == Some(None) => { self.title = Some(Some(self.clock)); self.eat = true }
             In::Char(c) => if self.ui.open() && !c.is_control() { self.menu_key(0, c, 0) },
+            In::Key(0, code @ 0x201..=0x205, down) if self.ui.open() && self.ui.grab.is_none() && menu::dressed().mouse => { let k = if self.browser.is_some() { [13, 0, 27, 0x26, 0x28][code as usize - 0x201] } else { self.ui.click(code, self.plug_at.mouse) }; if down && k != 0 { self.menu_key(k, '\0', 0) } self.ui.up(); if let Some(b) = &mut self.browser { b.up() } }
             In::Key(k, code, down) if self.ui.open() => if down { self.menu_key(k, '\0', code) } else { self.ui.up(); if let Some(b) = &mut self.browser { b.up() } },
             In::Key(k, _, true) if k == 13 && win::alt() => { let f = !self.cfg.b("FULLSCREEN"); self.set("FULLSCREEN", if f { "1" } else { "0" }) }
             In::Key(k, code, down) => match self.cfg.binds.iter().find(|b| b.0 == code).map(|b| b.1.clone()) { Some(a) => self.bound(&a, down), None => if k == 27 && down { self.bound("INGAME_MENU", true) } },
@@ -393,6 +401,7 @@ impl App {
     }
     fn page_keys(&mut self, k: u32) { match k { 0x21 => self.con.scroll(-10, self.clock), 0x22 => self.con.scroll(10, self.clock), _ => self.con.end(self.clock) } }
     fn changed(&mut self, k: &str) { if k == "ARMAGETRON_VSYNC" || k == "FULLSCREEN" { self.window = true }
+        if k.starts_with(".PLUG") { return self.plug_set(k) }
         if let (Some(id), Some(Game::N(c))) = (k.strip_prefix(".MUTE_").and_then(|i| i.parse().ok()), &mut self.game) { if self.cfg.b(k) { c.muted.insert(id); } else { c.muted.remove(&id); } }
     }
     fn complete(&mut self, console: bool) {
@@ -411,6 +420,7 @@ impl App {
     }
     /// A key with an action was pressed or let go.
     fn bound(&mut self, a: &str, down: bool) {
+        if let Some(a) = a.strip_prefix("PLUGIN:") { if down { self.plug_key(a) } return }
         let Some(g) = &mut self.game else { return };
         let me = g.me().and_then(|i| g.world().cyc.get(i).map(|c| (i, c.alive, c.braking)));
         let up = me.is_some_and(|m| m.1);
@@ -502,7 +512,7 @@ impl App {
         }
         audio::MOST.store(self.cfg.i("SOUND_SOURCES").max(2) as usize, std::sync::atomic::Ordering::Relaxed);
         let g = self.game.as_mut().unwrap();
-        for s in g.say() { match s { Say::Con(s) => self.con.print(&s, clock), Say::Center(s, t) => self.con.center(&s, t, clock), Say::Page(a, b, t) => { self.scores = false; self.notice = Some((format!("{a}\n{b}\n"), clock + t)); self.ui.page = Some(Page { title: a, text: b, from: 0 }) } } }
+        for s in g.say() { match s { Say::Con(s) => self.con.print(&s, clock), Say::Chat(n, s) => if !self.plug.live { self.con.print(&s, clock) } else if let Some(s) = self.plug.chat(&n, s) { self.con.print(&s, clock) }, Say::Center(s, t) => self.con.center(&s, t, clock), Say::Page(a, b, t) => { self.scores = false; self.notice = Some((format!("{a}\n{b}\n"), clock + t)); self.ui.page = Some(Page { title: a, text: b, from: 0 }) } } }
         if let Some(s) = over { self.leave(); self.ui.page = Some(Page { title: t("network_login_failed").trim().into(), text: s, from: 0 }); return }
         self.rows = g.rows();
         self.settle();
@@ -589,6 +599,8 @@ impl App {
 
     fn draw(&mut self, r: &mut Renderer, ww: i32, hh: i32, shot: bool, dt: f64) -> Vec<u8> {
         r.size = (ww, hh); self.size = r.size;
+        self.plug.frame();
+        if self.plug.relook { self.plug_look(r) }
         let c = &self.cfg;
         r.filters([0, 1, 2, 3].map(|i| c.i(&format!("TEXTURE_MODE_{i}"))));
         let clock = self.clock;
@@ -599,7 +611,7 @@ impl App {
             None => {
                 let q = |k| c.f(k) as f32; backdrop(r, clock, [q("FLOOR_RED"), q("FLOOR_GREEN"), q("FLOOR_BLUE"), 1.0]);
                 if let Some(b) = self.browser.as_mut().filter(|_| self.ui.page.is_none()) { b.draw(r, &self.cfg, clock, dt as f32, self.ui.frame); self.ui.frame = self.ui.frame.wrapping_add(1) }
-                else if self.title != Some(None) { self.ui.draw(r, &self.cfg, clock, dt as f32) }
+                else if self.title != Some(None) { if self.plug.live { plug_draw(&mut self.plug, r, c"on_frame_menu") } self.ui.draw(r, &self.cfg, clock, dt as f32) }
                 if let Some(t0) = self.title {
                     let a = t0.map_or(1.0, |t| 1.0 - (clock - t) as f32);
                     if a <= 0.0 { self.title = None } else { title(r, a) }
@@ -624,12 +636,14 @@ impl App {
                     self.con.draw(r, &self.cfg, clock, height, self.ui.typing() || online);
                     if menu { r.rect(-1.0, -1.0, 1.0, 1.0, [0.0, 0.0, 0.0, self.dark]) }
                     r.hud(&mut Hud { menu, look: &look, rows: &self.rows.0, fps: self.fps, zones, typing: self.ui.typing(), fastest: &mut self.fastest });
+                    if self.plug.live && !menu { plug_draw(&mut self.plug, r, c"on_frame_hud") }
                     if self.scores && !menu { r.scores(&self.rows.0, &self.rows.1) }
                 } else {
                     // between rounds there is nothing but the console, in its full height
                     self.con.draw(r, &self.cfg, clock, 100, true);
                     if menu { r.rect(-1.0, -1.0, 1.0, 1.0, [0.0, 0.0, 0.0, self.dark]) }
                 }
+                if menu && self.plug.live { plug_draw(&mut self.plug, r, c"on_frame_menu") }
                 self.ui.draw(r, &self.cfg, clock, dt as f32);
             }
         }
@@ -654,7 +668,7 @@ fn nettest(addr: &str, secs: f64) {
     while c.real() < secs {
         c.poll();
         if let Phase::Over(r) = &c.phase { println!("over: {r}"); return }
-        for s in c.out.drain(..) { match s { Say::Con(s) => println!("  > {s}"), Say::Center(s, _) => println!("  >> {s}"), Say::Page(a, b, _) => println!("  == {a}\n{b}") } }
+        for s in c.out.drain(..) { match s { Say::Con(s) | Say::Chat(_, s) => println!("  > {s}"), Say::Center(s, _) => println!("  >> {s}"), Say::Page(a, b, _) => println!("  == {a}\n{b}") } }
         autopilot(&mut c, &mut rng);
         // now and then four quick turns, faster than the turn delay allows
         if c.real() > zig { zig = c.real() + 2.0; let d = if rng.f() < 0.5 { 1 } else { -1 }; for k in [d, -d, d, -d] { c.press(k) } }

@@ -101,6 +101,11 @@ impl Renderer {
         if (q[0] < 0.5 && q[1] < 0.5 && q[2] < 0.5) || q[0] + q[1] + q[2] < 0.7 { self.glyph(c, l + 0.0025, t - 0.0025, f.cw, f.ch, f.small, [1.0, 1.0, 1.0, f.alpha]) }
         self.glyph(c, l, t, f.cw, f.ch, f.small, [q[0], q[1], q[2], f.alpha]);
     }
+    /// Letters as they are, without colour codes: from the left, `h` high and half as wide.
+    pub fn letters(&mut self, x: f32, top: f32, w: f32, h: f32, s: &str, c: C4) {
+        let small = w * (self.size.0 as f32) < 20.0 || h * (self.size.1 as f32) < 40.0;
+        for (i, k) in s.chars().enumerate() { if k != ' ' { self.glyph(if (k as u32) < 256 { k as u8 } else { b'?' }, x + i as f32 * w, top, w, h, small, c) } }
+    }
     /// One line around `x`: -1 starts there, 0 centres, 1 ends there. It shrinks when it does not fit.
     #[allow(clippy::too_many_arguments)]
     pub fn text(&mut self, x: f32, y: f32, mut w: f32, mut h: f32, s: &str, center: i32, c: C4, cursor: Option<(u8, usize)>, codes: Codes) {

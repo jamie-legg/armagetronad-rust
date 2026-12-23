@@ -28,7 +28,8 @@ tell us.
 SETTINGS
 The first start copies your keys, camera and other settings from Armagetron Experimental if you
 have it, and changes nothing there. Saved passwords are not copied. Without it you start with
-the original's arrow keys and the RCL camera. Change them under Player Setup.
+the original's keys: Left and Right turn, Down brakes, V switches the view, Enter chats, Tab
+shows the scores, Esc opens the menu. Change keys and camera under Player Setup.
 An AI agent can set up keys and camera for you: give it AGENT-SETUP.md from this folder.
 Settings are kept in user.cfg next to rcl.exe. Delete that file to start over.
 
@@ -37,8 +38,8 @@ Close the game and extract the new version over the old one. user.cfg stays.
 
 NOT IN IT
 Left out: split screen, and hosting a game for others. Riding alone against computer riders works.
-Not there yet: moviepack, other languages, controllers, first setup, tooltips, recordings, and
-Mac and Linux versions. The computer riders are simpler than the original's.
+Not there yet: looking around with the mouse, moviepack, other languages, controllers, first
+setup, tooltips, recordings, and Mac and Linux versions. The computer riders are simpler than the original's.
 
 REPORT A PROBLEM
 In #rcl-beta on the RCL Discord. Give the build above, your Windows version and graphics card,

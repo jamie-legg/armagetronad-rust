@@ -31,9 +31,13 @@ KEYBOARD SCANCODE_LEFT PLAYER_BIND CYCLE_TURN_LEFT 1
   uses its built-in keys.
 - Once the file has key lines, they are the whole set: keep the lines for chat, scores and the menu.
 
+**Built-in keys**, for a person with no settings of their own: Left or U and Right or O turn, Down or I brakes while held, V or C
+switches the view, J, L and K glance left, right and back, Return chats, Tab shows the scores, Escape opens the menu, N toggles
+full screen, P pauses, Home or B toggles spectating. F1 to F12, T, Backspace and the number row send instant chats. Space does nothing.
+
 **Key names** after `SCANCODE_` are places on a US keyboard: `A` to `Z`, `0` to `9`, `F1` to `F13`, `UP DOWN LEFT RIGHT SPACE
 RETURN TAB ESCAPE BACKSPACE LSHIFT RSHIFT LCTRL RCTRL LALT RALT CAPSLOCK INSERT DELETE HOME END PAGEUP PAGEDOWN PAUSE
-PRINTSCREEN SCROLLLOCK NUMLOCK BACKSLASH NONUSBACKSLASH`, the characters `` - = [ ] ; ' ` , . / ``, `KEYPAD_0` to `KEYPAD_9`,
+PRINTSCREEN SCROLLLOCK NUMLOCK BACKSLASH NONUSBACKSLASH APPLICATION`, the characters `` - = [ ] ; ' ` , . / ``, `KEYPAD_0` to `KEYPAD_9`,
 `KEYPAD_ENTER KEYPAD_PLUS KEYPAD_MINUS KEYPAD_MULTIPLY KEYPAD_DIVIDE KEYPAD_PERIOD`, and the mouse `MOUSE_1` to `MOUSE_5`.
 
 **What a key can do**
@@ -48,7 +52,7 @@ PRINTSCREEN SCROLLLOCK NUMLOCK BACKSLASH NONUSBACKSLASH`, the characters `` - = 
 32 to 126 are the ASCII characters (97 to 122 are `a` to `z`), 8 backspace, 9 tab, 13 return, 19 pause, 27 escape,
 127 delete, 256 to 265 keypad 0 to 9, 266 keypad period, 267 divide, 268 multiply, 269 minus, 270 plus, 271 keypad enter,
 273 up, 274 down, 275 right, 276 left, 277 insert, 278 home, 279 end, 280 page up, 281 page down, 282 to 293 F1 to F12,
-294 F13, 303 right shift, 304 left shift, 305 right ctrl, 306 left ctrl, 307 right alt, 308 left alt, 316 print screen,
+294 F13, 303 right shift, 304 left shift, 305 right ctrl, 306 left ctrl, 307 right alt, 308 left alt, 316 print screen, 319 application (menu key),
 323 to 327 mouse 1 to 5. In Retrocycles the numbers may mean something else: ask the person to check each key.
 Those codes are characters, not places: on a keyboard that is not US, ask too. Lines that end in 2, 3 or 4 are for other
 players at the same screen; leave them out.
@@ -65,10 +69,10 @@ players at the same screen; leave them out.
 | `CAMERA_CUSTOM_TURN_SPEED` | how fast it swings round after a turn; 0 or less: at once | 4 |
 | `CAMERA_CUSTOM_TURN_SPEED_180` | times that after a quick turn back | 4 |
 | `ALLOW_CAM_1_0` to `ALLOW_CAM_1_5` | 1: `SWITCH_VIEW` stops at that camera | 1 |
-| `FLOOR_RED`, `FLOOR_GREEN`, `FLOOR_BLUE` | colour of the floor, 0 to 1 | 0 |
+| `FLOOR_RED`, `FLOOR_GREEN`, `FLOOR_BLUE` | colour of the floor, 0 to 1 | 0.2 |
 
 The original's own camera, closer and lower: `START_FOV_1 90`, `CAMERA_CUSTOM_BACK 6`, `CAMERA_CUSTOM_RISE 4`,
-`CAMERA_CUSTOM_PITCH -.58`, floor colours `.2`.
+`CAMERA_CUSTOM_PITCH -.58`.
 
 When you set the camera, also write `CAMERA_IMPORTED 1`, or the game may take the camera of Armagetron Experimental at the next
 start. Leave `KEYS_IMPORTED 1` as it is.

@@ -41,13 +41,13 @@ The computer players carry the original names and colours but think with simpler
 ## Size and speed, against the original
 Measured on 23 December 2026 on one PC (RTX 3090, i9-10900K, Windows 11), three runs each, middle value. The original is
 0.2.9-sty+ct+ap built from source with optimisation. Both ran in a hidden 1280x720 window with sync and sound off.
+Frames a second are being measured again: the first figures were unfair, because our test code slowed the original down by about a fifth.
 
 | | This client | Original |
 |---|---|---|
 | Program | 2.3 MB in one file | 4.6 MB, about 24 MB with its folders (Experimental) |
 | Start to menu | 0.40 s | 0.46 s |
 | Start a local game, 1 opponent / 15 | 3 / 12 ms | 20 / 24 ms |
-| Frames a second, 1 opponent / 15 | 3306 / 1891 | 1918 / 1543 |
 | Key to finished picture, 1 opponent / 15 | 0.32 / 0.55 ms | 0.54 / 0.66 ms |
 | Memory | 97 MB | 105 MB |
 | Server list, 110 test servers at 40 ms: list open / 100 known | 0.5 / 0.8 s | 1.5 / 4.5 s |
@@ -61,7 +61,7 @@ the 175 ms both needed to notice the loss. The copy has the same message number,
 
 Plugins made the program bigger: it was 1.65 MB before them. Its speed did not change.
 
-Without a frame limit the client draws as many pictures as it can, up to 5000 a second here, and that keeps the graphics card
+Without a frame limit the client draws as many pictures as it can, and that keeps the graphics card
 busy for nothing. While really being played it was seen at about 210 W, Experimental at about 45 W; why it is that much is not
 known yet, as the hidden test shows 44 W for both. `MAX_FPS 240` in `user.cfg` or the console sets a limit (0: none); a key then
 shows about 4 ms later.

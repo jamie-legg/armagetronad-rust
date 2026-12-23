@@ -93,9 +93,9 @@ mui_meters_help	size, exact values, the original gauges, menu hint.
 mui_score	score / kills / deaths
 mui_score_help	show your match totals.
 mui_fastest	highest speed
-mui_fastest_help	show the fastest rider and speed this round.
+mui_fastest_help	show the fastest player and speed this round.
 mui_alive	friends / enemies
-mui_alive_help	show the remaining riders on each side.
+mui_alive_help	show the remaining players on each side.
 mui_showfps	frame rate
 mui_showfps_help	show rendered frames per second.
 mui_ping	ping

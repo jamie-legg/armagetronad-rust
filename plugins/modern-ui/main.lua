@@ -120,7 +120,7 @@ local function scoreboard()
       text(-.415 * a, y, h, t.score, "right", t.colour)
     end
   end
-  for i, n in ipairs { "rider", "team", "kills", "deaths", "score", "ping", "state" } do text(cols[i] * a, .55, .036, n, "left", MUTED) end
+  for i, n in ipairs { "player", "team", "kills", "deaths", "score", "ping", "state" } do text(cols[i] * a, .55, .036, n, "left", MUTED) end
   for i = 1, rows do
     local p, y, x = all[i], .46 - (i - 1) * rh, cols[1] * a
     if p.own then rect(x - .025 * a, y - .030, x - .020 * a, y + .030, "#82ADCC") end
@@ -133,7 +133,7 @@ local function scoreboard()
     text(cols[6] * a, y, .038, math.floor(p.ping), "left", MUTED)
     text(cols[7] * a, y, .036, p.alive and "riding" or "out", "left", MUTED)
   end
-  text(l, low + .04, .034, #all .. " riders  /  ping in ms", "left", MUTED)
+  text(l, low + .04, .034, #all .. " players  /  ping in ms", "left", MUTED)
 end
 
 function on_load() on_settings() end

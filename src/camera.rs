@@ -1,8 +1,7 @@
-//! The original cameras: a port of eCamera.cpp with its numbers taken from the settings.
+//! The original cameras: a port of eCamera.cpp as Armagetron Experimental has it, with its numbers taken from the settings.
 use crate::{cfg::Cfg, math::*, settings::Settings, sim::*};
 
 pub const IN: usize = 0; pub const CUSTOM: usize = 1; pub const FREE: usize = 2; pub const FOLLOW: usize = 3; pub const SMART: usize = 4; pub const SERVER: usize = 5; pub const SMART_IN: usize = 6;
-const GLANCE: f64 = 20.0;
 
 /// The rider we look at.
 #[derive(Clone, Copy)]
@@ -33,8 +32,9 @@ fn crossing(o: V2, d: V2, a: V2, b: V2) -> Option<f64> {
 
 pub struct Cam {
     pub mode: usize, pub pos: V2, pub dir: V2, pub z: f64, pub rise: f64, pub fov: f64, top: V2,
-    glance: f64, glance_abs: f64, glance_dir: V2, pub held: [bool; 4],
-    c: Center, speed_s: f64, pos_s: V2, dir_s: V2, pos_l: V2, dir_l: V2, turning: f64, turn_s: f64, control: f64, skew: f64, incam: f64, front: f64, cache: f64, near: f64,
+    /// Glances asked for, the newest first: which key (left, right, back, forward) and where it looks.
+    asks: Vec<(usize, V2)>, back_home: bool, pub held: [bool; 4], was: [bool; 4],
+    c: Center, speed_s: f64, dir_s: V2, pos_l: V2, dir_l: V2, turning: f64, turn_s: f64, control: f64, skew: f64, incam: f64, front: f64, cache: f64, near: f64,
 }
 /// What the picture is taken with.
 pub struct View { pub m: [f32; 16], pub eye: V2, pub z: f64, pub dir: V2 }
@@ -43,8 +43,8 @@ impl Cam {
     pub fn new(cfg: &Cfg, set: &Settings, c: Center) -> Cam {
         let mut q = Cam {
             mode: cfg.i("START_CAM_1").clamp(0, 6) as usize, pos: c.pos, dir: c.dir, z: 10.0, rise: 0.0, fov: cfg.f("START_FOV_1").clamp(30.0, 160.0), top: v2(0.0, 0.0),
-            glance: 0.0, glance_abs: 0.0, glance_dir: v2(1.0, 0.0), held: [false; 4],
-            c, speed_s: c.speed, pos_s: c.pos, dir_s: c.dir, pos_l: c.pos, dir_l: c.dir, turning: 0.0, turn_s: 0.0, control: 0.0, skew: 0.0, incam: 1.0, front: 0.0, cache: 1.0, near: 0.1,
+            asks: vec![], back_home: false, held: [false; 4], was: [false; 4],
+            c, speed_s: c.speed, dir_s: c.dir, pos_l: c.pos, dir_l: c.dir, turning: 0.0, turn_s: 0.0, control: 0.0, skew: 0.0, incam: 1.0, front: 0.0, cache: 1.0, near: 0.1,
         };
         if Self::forbidden(set, q.mode) { q.switch(cfg, set) }
         let k = match q.mode { FOLLOW => "FOLLOW", SMART => "SMART", FREE => "FREE", _ => return q };
@@ -81,7 +81,28 @@ impl Cam {
         self.pos = self.pos + self.dir * (mf * 0.25) + self.dir.turn(v2(0.0, ml * 0.25));
         self.fov = (self.fov / (1.0 + zoom * 0.1)).clamp(30.0, 160.0);
     }
-    fn glanced(&self, p: V2, g: V2) -> V2 { if self.mode == FREE { p } else { (p - self.c.pos).turn(g) + self.c.pos } }
+    /// A key going down or up: a glance looks along the grid from where the rider drives, and letting go swings back.
+    fn ask(&mut self, cfg: &Cfg, w: &World, k: usize) {
+        let way = [v2(0.0, 1.0), v2(0.0, -1.0), v2(-1.0, 0.0), v2(1.0, 0.0)][k];
+        let base = |d: V2| w.axes[w.winding(d)].norm();
+        self.was[k] = self.held[k];
+        if self.held[k] && std::mem::take(&mut self.back_home) { self.asks.retain(|a| a.0 != 3) }
+        self.asks.retain(|a| a.0 != k);
+        if self.held[k] { self.asks.insert(0, (k, base(if cfg.b("CAMERA_GLANCE_STACKING") { self.dir } else { self.c.dir }).turn(way))) }
+        else if k != 3 && self.asks.is_empty() && cfg.b("CAMERA_GLANCE_RETURN") { self.asks.push((3, base(self.c.dir))); self.back_home = true }
+    }
+    /// One step of the way from `d` to where the glance looks.
+    fn swing(cfg: &Cfg, d: V2, to: V2, ts: f64) -> V2 {
+        let (near, side) = (d.dot(to), if d.cross(to) < 0.0 { -1.0 } else { 1.0 });
+        if near < cfg.f("CAMERA_GLANCE_SNAP") { return to }
+        let arc = cfg.f("CAMERA_GLANCE_ANGULAR_VELOCITY") * ts;
+        match cfg.i("CAMERA_GLANCE_MODE") {
+            0 => if d.cross(to).abs() < arc && near > 0.0 { to } else { d.turn(v2(1.0, side * arc)).norm() },
+            1 => { let a = side * near.clamp(-1.0, 1.0).acos() * arc / std::f64::consts::FRAC_PI_2; d.turn(v2(a.cos(), a.sin())) }
+            2 => if near > 0.0 { (d + to * arc).norm() } else { d.turn(v2(1.0, side * arc * cfg.f("CAMERA_GLANCE_ANGULAR_VELOCITY_BONUS"))).norm() },
+            _ => to,
+        }
+    }
     fn clamps(&self, cfg: &Cfg, now: f64) -> bool { !cfg.b(if self.mode == SMART && now > -0.5 { "CAMERA_VISIBILITY_LOWER_WALL_SMART" } else { "CAMERA_VISIBILITY_LOWER_WALL" }) }
 
     /// Makes the rider (and what is ahead) visible from `p`: sinks arena walls, or moves the camera round the wall.
@@ -96,8 +117,7 @@ impl Cam {
             target = target + ahead * (hit * (1.0 - cfg.f("CAMERA_VISIBILITY_WALL_DISTANCE")));
             self.cache = hit;
         }
-        let glancing = self.held[2] || self.glance.abs() >= 0.001;
-        let lower = glancing || !self.clamps(cfg, now);
+        let lower = !self.asks.is_empty() || !self.clamps(cfg, now);
         if !lower {
             let o = 0.01 + 0.1 * self.z;
             p = v2(p.x.clamp(w.lo.x + o, (w.hi.x - o).max(w.lo.x + o)), p.y.clamp(w.lo.y + o, (w.hi.y - o).max(w.lo.y + o)));
@@ -118,38 +138,28 @@ impl Cam {
     pub fn step(&mut self, cfg: &Cfg, set: &Settings, w: &World, rims: &mut Rims, c: Center, ts: f64, now: f64, vfov: f64) {
         let f = |n: &str| cfg.f(n);
         self.c = c;
-        let [left, right, back, forward] = self.held;
-        // how far the glance has come
-        self.glance_abs = if back || forward { 1.0 } else { (self.glance_abs / (1.0 + GLANCE * ts)).max(self.glance.abs()).min(1.0) };
+        for k in 0..4 {
+            if self.held[k] == self.was[k] { continue }
+            self.ask(cfg, w, k);
+            // letting go counts at once, so that a short glance can end here
+            if !self.held[k] { self.step(cfg, set, w, rims, c, 0.0, now, vfov) }
+        }
         let speed = self.speed_s;
         let four = |a: f64, b: f64, c: f64, d: f64, e: f64| (a + speed * c, b + speed * d, e);
-        let mut own = if self.mode == SERVER { four(set.sc_back, set.sc_rise, set.sc_back_s, set.sc_rise_s, set.sc_pitch) }
+        let (cback, crise, cpitch) = if self.mode == SERVER { four(set.sc_back, set.sc_rise, set.sc_back_s, set.sc_rise_s, set.sc_pitch) }
             else { four(f("CAMERA_CUSTOM_BACK"), f("CAMERA_CUSTOM_RISE"), f("CAMERA_CUSTOM_BACK_FROMSPEED"), f("CAMERA_CUSTOM_RISE_FROMSPEED"), f("CAMERA_CUSTOM_PITCH")) };
         let (mut turn, mut turn180) = (f("CAMERA_CUSTOM_TURN_SPEED"), f("CAMERA_CUSTOM_TURN_SPEED_180"));
         if self.mode == SERVER && set.sc_turn >= 0.0 { turn = set.sc_turn; turn180 = set.sc_turn180 }
-        let gl = if set.glance_over || (self.mode == SERVER && set.glance_over_sc) { four(set.sg_back, set.sg_rise, set.sg_back_s, set.sg_rise_s, set.sg_pitch) }
-            else { four(f("CAMERA_GLANCE_BACK"), f("CAMERA_GLANCE_RISE"), f("CAMERA_GLANCE_BACK_FROMSPEED"), f("CAMERA_GLANCE_RISE_FROMSPEED"), f("CAMERA_GLANCE_PITCH")) };
-        let k = if set.no_glance { 0.0 } else if self.mode != CUSTOM && self.mode != SERVER { 1.0 } else { self.glance_abs };
-        own = (own.0 * (1.0 - k) + gl.0 * k, own.1 * (1.0 - k) + gl.1 * k, own.2 * (1.0 - k) + gl.2 * k);
-        let (cback, crise, cpitch) = own;
 
+        if self.dir_l != c.dir && std::mem::take(&mut self.back_home) { self.asks.retain(|a| a.0 != 3) }
         if self.dir_l.cross(c.dir).abs() > 0.01 { self.turning += 0.5; self.dir_l = c.dir }
         self.cache = (self.cache + ts * f("CAMERA_VISIBILITY_RECOVERY_SPEED")).min(1.0);
-        if left { self.glance += GLANCE * ts }
-        if right { self.glance -= GLANCE * ts }
-        self.glance /= 1.0 + GLANCE * ts;
-        let g = v2(1.0, self.glance);
-        self.glance_dir = g.turn(g).norm();
-        if back { self.glance_dir = self.glance_dir * -1.0 }
 
         self.speed_s = (self.speed_s + c.speed * ts) / (1.0 + ts);
-        let k = ts * f("CAMERA_SMART_CENTER_POS_SMOOTH");
-        self.pos_s = (self.pos_s + c.pos * k) * (1.0 / (1.0 + k));
         if !c.alive && matches!(self.mode, IN | SMART_IN) { self.pos = self.pos - self.dir.turn(v2(5.0, 1.0)); self.z += 2.0; self.mode = cfg.i("START_CAM_1").clamp(1, 5) as usize }
         let k = ts * f("CAMERA_SMART_CENTER_DIR_SMOOTH");
         self.dir_s = (self.dir_s + c.dir * k) * (1.0 / (1.0 + k));
-        let look = (now * c.speed * f("CAMERA_SMART_CENTER_LOOKAHEAD")).clamp(0.0, f("CAMERA_SMART_CENTER_MAX_LOOKAHEAD"));
-        let cp = self.pos_s + self.dir_s * look;
+        let cp = c.pos;
 
         self.control = (self.control / (1.0 + ts * 5.0)).min(10.0);
         self.front /= 1.0 + 4.0 * ts; self.skew /= 1.0 + 2.0 * ts; self.incam /= 1.0 + ts;
@@ -168,14 +178,13 @@ impl Cam {
                 if cfg.b("CAMWOBBLE_1") { self.top = c.cam_dir.turn(v2(0.0, -c.skew)); np = c.pos + c.cam_dir.turn(v2(0.0, -c.skew * c.z)) }
                 if !inside || self.mode == SMART_IN || cfg.b("CAMCENTER_1") {
                     let k = if inside { f("CAMERA_IN_TURN_SPEED") } else { turn };
-                    nd = nd + c.dir * (k * ts);
-                    let wrong = -c.dir.dot(nd);
+                    nd = nd + c.cam_dir * (k * ts);
+                    let wrong = -c.cam_dir.dot(nd);
                     if wrong > 0.0 {
                         let mut l = c.last_dir;
-                        let ww = -c.dir.dot(l);
-                        if ww > 0.0 { l = l + c.dir * (ww / c.dir.dot(c.dir)); if l.len() > 0.0 { l = l * (1.0 / l.len()) } }
+                        let ww = -c.cam_dir.dot(l);
+                        if ww > 0.0 { l = l + c.cam_dir * (ww / c.cam_dir.dot(c.cam_dir)); if l.len() > 0.0 { l = l * (1.0 / l.len()) } }
                         nd = nd + l * (wrong * ts * k * turn180);
-                        if forward { nd = c.dir }
                     }
                 }
                 if inside {
@@ -194,6 +203,10 @@ impl Cam {
                     np = np - nd * (cback * zoom); up = up + cp - self.pos_l;
                     nr = cpitch; nz = c.z + crise * zoom;
                 }
+            }
+            SMART if !self.asks.is_empty() => {
+                let (b, h) = (f("CAMERA_SMART_GLANCING_BACK"), f("CAMERA_SMART_GLANCING_HEIGHT"));
+                np = c.pos + nd * b; nz = h; nr = (c.z - h) / b;
             }
             SMART => {
                 let dist = (c.speed * f("CAMERA_SMART_DISTANCESCALE")).max(f("CAMERA_SMART_MIN_DISTANCESCALE"));
@@ -225,27 +238,15 @@ impl Cam {
                 } else { self.pos + rel.turn(v2(-ts * 0.5, ts * 0.5)) };
                 if self.control < 0.25 && self.clamps(cfg, now) {
                     bound = true;
-                    let p = self.bound(cfg, w, rims, now, ts, self.glanced(np, self.glance_dir));
-                    np = self.glanced(p, v2(self.glance_dir.x, -self.glance_dir.y));
+                    np = self.bound(cfg, w, rims, now, ts, np);
                 }
                 nz = (nz + (c.z + high) * k) / (1.0 + k);
-                let mut to = cp - np;
+                let to = cp - np;
                 let d = to.len().max(0.01);
                 nd = (self.dir + to * (ts * 5.0)).norm();
                 if d < min { let dz = min * min - d * d - 0.5 * self.z * self.z; if dz > 0.0 { nz += dz * ts } }
                 nr = (c.z - nz) / nd.dot(to).max(0.0001);
                 up = self.pos + cp - self.pos_l;
-                let held = left || right || back || forward;
-                if !set.no_glance && cfg.b("SMART_GLANCE_CUSTOM_1") && (held || self.glance_abs > 0.01) {
-                    let b = 1.0 - self.glance_abs;
-                    let q = 1.0 - b / (b + ts * GLANCE).max(1e-9);
-                    nr = nr * b + cpitch * self.glance_abs; ur = nr;
-                    if held {
-                        np = self.pos * (1.0 - q) + (c.pos - c.cam_dir * cback) * q; up = np;
-                        nz = self.z * (1.0 - q) + (c.z + crise) * q; uz = nz;
-                        to = cp - np; nd = to * (1.0 / to.len().max(0.01)); ud = nd;
-                    }
-                }
                 if self.incam < 0.7 {
                     if !cfg.b("AUTO_INCAM_1") { nz += ts * (0.7 - self.incam) }
                     else if c.alive && see(c.pos, c.dir, 5.5) > 5.0 { nr = 0.0; ur = 0.0; self.mode = SMART_IN; nd = c.cam_dir; ud = nd }
@@ -254,21 +255,37 @@ impl Cam {
             FOLLOW => { np = self.pos + cp - self.pos_l; up = np; let d = cp - np; let l = d.len().max(0.01); nd = d * (1.0 / l); nr = (c.z - nz) / l }
             _ => {}
         }
+        if let Some(&(_, to)) = self.asks.first() {
+            // turn the camera round the point it looks at
+            if self.rise >= 0.0 { self.rise = -1.0 }
+            if matches!(self.mode, IN | SMART_IN) { self.pos = np; self.dir = Self::swing(cfg, self.dir, to, ts); self.z = nz; self.rise = nr }
+            else {
+                let k = 5.0 * ts;
+                let far = (np - cp).len();
+                let fz = far * nr + nz;
+                let focus = (self.dir * ((fz - self.z) / self.rise) + self.pos) * (1.0 - k) + self.pos_l * k;
+                let t = focus - self.pos;
+                let long = t.len() * (1.0 - k) + far * k;
+                let t = Self::swing(cfg, t.norm(), to, ts);
+                if self.back_home && t.dot(c.dir) >= f(if self.mode == SMART { "CAMERA_GLANCE_RETURN_STOP_SMART" } else { "CAMERA_GLANCE_RETURN_STOP" }) { self.asks.clear(); self.back_home = false }
+                self.pos = focus + cp - self.pos_l - t * long; self.dir = t.norm();
+                self.z = self.z * (1.0 - k) + nz * k; self.rise = (fz - self.z) / long.max(1e-6);
+            }
+            self.pos_l = cp;
+            if !bound && self.clamps(cfg, now) { self.pos = self.bound(cfg, w, rims, now, ts, self.pos) }
+            return
+        }
         let a = (-4.0 * self.control).exp();
         let r = 1.0 - a;
         self.pos = np * a + up * r; self.dir = (nd * a + ud * r).norm(); self.z = nz * a + uz * r;
         self.rise = if self.control > 0.01 { nr + (ur - nr) * (-ts / self.control).exp() } else { nr };
         self.pos_l = cp;
-        if !bound && self.clamps(cfg, now) {
-            let p = self.bound(cfg, w, rims, now, ts, self.glanced(self.pos, self.glance_dir));
-            self.pos = self.glanced(p, v2(self.glance_dir.x, -self.glance_dir.y));
-        }
+        if !bound && self.clamps(cfg, now) { self.pos = self.bound(cfg, w, rims, now, ts, self.pos) }
     }
 
     pub fn view(&mut self, cfg: &Cfg, w: &World, rims: &mut Rims, now: f64, size: (i32, i32)) -> View {
-        let mut p = self.glanced(self.pos, self.glance_dir);
-        let d = self.dir.turn(self.glance_dir);
-        if !self.clamps(cfg, now) { p = self.bound(cfg, w, rims, now, 0.0, p) }
+        if !self.clamps(cfg, now) { self.pos = self.bound(cfg, w, rims, now, 0.0, self.pos) }
+        let (p, d) = (self.pos, self.dir);
         self.z = if self.z > 400.0 { 300.0 } else { self.z.max(0.0) };
         self.rise = self.rise.clamp(-100.0, 100.0);
         // how close the picture may start: the height, or the nearest wall for the low cameras
@@ -350,6 +367,23 @@ mod tests {
         // 6 + .5 * 30 behind and .75 + 4 + .4 * 30 up
         assert!((c.pos - v2(50.0, 29.0)).len() < 0.05, "{:?}", c.pos);
         assert!((c.z - 16.75).abs() < 0.01 && (c.rise + 0.58).abs() < 1e-6);
+    }
+    #[test] fn a_glance_swings_round_and_back_at_the_same_distance() {
+        let (cfg, w) = (Cfg::new(), { let mut w = World::new(Default::default()); crate::map::load(&mut w, crate::map::SQUARE); w });
+        let mut r = Rims::default(); r.grow(4, 10000.0, 0.0);
+        let mut c = Cam::new(&cfg, &w.set, center());
+        let mut run = |c: &mut Cam, n: usize| for _ in 0..n { c.step(&cfg, &w.set, &w, &mut r, center(), 1.0 / 60.0, 5.0, 60.0) };
+        run(&mut c, 600);
+        c.held[0] = true; run(&mut c, 1);
+        // 12.566 radians a second, 60 steps a second
+        assert!((c.dir.x + (12.566371f64 / 60.0).atan().sin()).abs() < 1e-3, "{:?}", c.dir);
+        run(&mut c, 60);
+        assert!((c.dir - v2(-1.0, 0.0)).len() < 1e-6 && (c.pos - v2(71.0, 50.0)).len() < 0.05 && (c.z - 16.75).abs() < 0.01 && (c.rise + 0.58).abs() < 1e-3, "{:?} {:?} {} {}", c.pos, c.dir, c.z, c.rise);
+        c.held[0] = false; c.held[2] = true;
+        run(&mut c, 60);
+        assert!((c.dir - v2(0.0, -1.0)).len() < 1e-6 && (c.pos - v2(50.0, 71.0)).len() < 0.05);
+        c.held[2] = false; run(&mut c, 60);
+        assert!((c.dir - v2(0.0, 1.0)).len() < 0.02 && c.asks.is_empty());
     }
     #[test] fn every_camera_stays_finite() {
         let mut cfg = Cfg::new();

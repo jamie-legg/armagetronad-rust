@@ -9,6 +9,8 @@ Armagetron Advanced 0.2.9-sty+ct+ap and use its own pictures, models and sounds.
 
 **Settings and keys.** The first start takes the original's defaults, then every setting and key of the same name from
 `%APPDATA%\Armagetron Experimental\config\user_3_1_utf8.cfg`, if that file exists. It is only read, never changed.
+The camera is not in that file, so its settings (back, rise, pitch, field of view, glances) and the floor's colour come once from `settings_visual.cfg` and
+`autoexec.cfg` in Experimental's own `config` folder. To read them again, set `CAMERA_IMPORTED 0` in `user.cfg`.
 Afterwards the client keeps its own `user.cfg` next to the program. Delete that file to start over.
 
 **Logins.** Players, Player Settings has the global ID and automatic login; Authentication in the in-game menu or `/login` in chat

@@ -15,6 +15,13 @@ fn line(l: &str) -> Option<(&str, String)> {
 /// Names that hold text of their own and are kept although they have no default.
 fn open_name(k: &str) -> bool { ["INSTANT_CHAT_STRING_1_", "FRIEND_", "BOOKMARK_"].iter().any(|p| k.starts_with(p)) }
 
+/// The number a text starts with, as the original reads it: "20!" is 20.
+fn number(s: &str) -> f64 {
+    let s = s.trim();
+    let n = s.find(|c: char| !matches!(c, '0'..='9' | '.' | '-' | '+' | 'e' | 'E')).unwrap_or(s.len());
+    (0..=n).rev().find_map(|n| s[..n].parse().ok()).unwrap_or(0.0)
+}
+
 impl Cfg {
     pub fn new() -> Cfg { Cfg { v: DEFAULTS.lines().filter_map(line).map(|(k, v)| (k.to_string(), v)).collect(), binds: vec![], logins: vec![] } }
     fn path() -> PathBuf { std::env::current_exe().unwrap_or_default().with_file_name("user.cfg") }
@@ -31,13 +38,29 @@ impl Cfg {
             if first { for (k, v) in [("FULLSCREEN", "0")] { c.set(k, v) } }
         }
         c.binds = crate::binds::complete(std::mem::take(&mut c.binds));
+        // the camera is not in that file: Experimental reads it from its folder at every start
+        if !c.b("CAMERA_IMPORTED") {
+            if let Some(d) = std::env::var_os("ProgramFiles(x86)") {
+                let d = PathBuf::from(d).join("Armagetron Experimental/config");
+                for f in ["settings_visual.cfg", "autoexec.cfg"] { if let Ok(t) = std::fs::read(d.join(f)) { c.camera(&String::from_utf8_lossy(&t)); c.set("CAMERA_IMPORTED", "1") } }
+            }
+        }
         c
+    }
+    /// Takes the camera's settings and the floor's colour, and nothing else, out of a settings file.
+    fn camera(&mut self, t: &str) {
+        for l in t.lines() {
+            let Some((k, v)) = line(l) else { continue };
+            let k = k.to_uppercase();
+            if (k.starts_with("CAMERA_") || ["START_FOV_1", "FLOOR_RED", "FLOOR_GREEN", "FLOOR_BLUE"].contains(&&*k)) && self.v.contains_key(&k) { self.set(&k, &number(&v).to_string()) }
+        }
     }
     /// Reads `NAME value` lines; returns the names nobody knows.
     pub fn apply(&mut self, t: &str) -> Vec<String> {
         let mut unknown = vec![];
         for l in t.lines() {
             let Some((k, v)) = line(l) else { continue };
+            let k = &*k.to_uppercase();
             if k == "KEYBOARD" { if let Some(b) = crate::binds::read(l) { self.binds.push(b) } }
             else if self.v.contains_key(k) || open_name(k) { self.set(k, &v) } else { unknown.push(k.to_string()) }
         }
@@ -56,8 +79,8 @@ impl Cfg {
     }
     pub fn s(&self, k: &str) -> &str { self.v.get(k).map_or("", |s| s) }
     pub fn has(&self, k: &str) -> bool { self.v.contains_key(k) }
-    pub fn f(&self, k: &str) -> f64 { self.s(k).parse().unwrap_or(0.0) }
-    pub fn i(&self, k: &str) -> i32 { let s = self.s(k); s.parse().unwrap_or_else(|_| s.parse::<f64>().unwrap_or(0.0) as i32) }
+    pub fn f(&self, k: &str) -> f64 { number(self.s(k)) }
+    pub fn i(&self, k: &str) -> i32 { let s = self.s(k); s.parse().unwrap_or_else(|_| number(s) as i32) }
     pub fn b(&self, k: &str) -> bool { self.i(k) != 0 }
     pub fn set(&mut self, k: &str, v: &str) { self.v.insert(k.into(), v.into()); }
     pub fn drop(&mut self, k: &str) -> String { self.v.remove(k).unwrap_or_default() }
@@ -89,5 +112,12 @@ mod tests {
         assert_eq!((c.s("PLAYER_1"), c.i("START_FOV_1"), u), ("a b", 85, vec!["ADMIN_PASS".to_string()]));
         assert_eq!(c.binds, vec![(0x24, "CYCLE_TURN_RIGHT".to_string())]);
         assert!(!c.has("ADMIN_PASS"));
+    }
+    #[test] fn takes_the_camera_as_the_original_reads_it() {
+        let mut c = Cfg::new();
+        c.camera("CAMERA_CUSTOM_BACK 6 # far\ncamera_custom_rise 19.5\ncamera_custom_back 20!\ncamera_custom_pitch -0.75\nstart_fov_1 85\nfloor_red 0\nCYCLE_SPEED 7\nCAMERA_NOBODY 1\n");
+        assert_eq!(["CAMERA_CUSTOM_BACK", "CAMERA_CUSTOM_RISE", "CAMERA_CUSTOM_PITCH", "START_FOV_1", "FLOOR_RED"].map(|k| c.f(k)), [20.0, 19.5, -0.75, 85.0, 0.0]);
+        assert!(!c.has("CYCLE_SPEED"));
+        assert!(!c.has("CAMERA_NOBODY"));
     }
 }

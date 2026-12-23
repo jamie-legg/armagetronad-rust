@@ -20,15 +20,15 @@ Every file but `plugin.json` is optional, and one plugin may have all of them.
 | `textures/<name>.png` | a picture in place of the game's: `font`, `font_extra`, `font_s`, `floor`, `floor_a`, `floor_b`, `rim_wall`, `dir_wall`, `sky`, `shadow`, `title`, `cycle_body`, `cycle_wheel`. 2048 pixels a side at most |
 | `models/<name>.obj` or `.mod` | a bike's `cycle_body`, `cycle_front`, `cycle_rear` in place of the game's |
 | `arena.json` | the colours and the light of sky, ground, walls, rim, shadows and zones |
-| `sound/<name>.wav` | `engine` (a loop, faster with speed), `turn`, `spark`, `explosion`. 8 or 16 bit, 8,000 to 48,000 Hz |
-| `menus.txt` | menus in place of the game's menus of the same name. The game's own are in `src/menus.txt`, in the same format |
+| `sound/<name>.wav` | `engine` (a loop, faster with speed), `turn`, `spark`, `explosion`, and `menu_move`, `menu_choose`, which the game has none of. 8 or 16 bit, 8,000 to 48,000 Hz |
+| `menus.txt` | menus in place of the game's menus of the same name. The game's own are in `src/menus.txt`, in the same format; more below |
 | `language.txt` | a line `name<tab>text` changes a text. The names are those in `src/lang.txt`; new ones are for your menus |
 | `style.json` | menu colours `title`, `text`, `selected`, `help`, `arrows` as `"#RRGGBB"`, and more, below |
-| `presets/<name>/` | a choice on the plugin's page. Holds any of: `settings.cfg`, `textures/`, `models/`, `arena.json`, `sound/`, `style.json` |
+| `presets/<name>/` | a choice on the plugin's page. Holds any of: `settings.cfg`, `textures/`, `models/`, `arena.json`, `sound/`, `style.json`. A name like `camera.wide` is `wide` in the group `camera`; the player chooses one of each group |
 | `main.lua` | a script |
 
 **A font** is a picture with 16 letters in a row. `python tools/plugin.py font MyFont.ttf plugins/my-plugin` makes all three from a font file
-(it needs `pip install pillow`). Letters keep the game's width unless `style.json` says `"proportional": true`; tables and the console always do. Check that its licence lets you share it.
+(it needs `pip install pillow`). Letters keep the game's width unless `style.json` says `"proportional": true`; tables always do. Check that its licence lets you share it.
 
 **Walls** are `dir_wall` (the cycles') and `rim_wall` (the arena's). To offer several, put each in a preset of its own.
 
@@ -48,8 +48,13 @@ Where `cycle_body.png` is see-through, the player's colour shows.
 | `rim`, `zones` | `colour`; `strength` and `height` |
 | `ink` | `true`: names, HUD and scores are written dark, for a pale arena |
 
-**`style.json`** has the colours `title`, `text`, `selected`, `help`, `arrows`, `panel` (behind a menu at the left) and `bar` (behind the selected row), and
-`"mouse": true`, `"left": true` (menus at the left edge), `"rows": 0.4` to `1.5` (the height of a row) and `"proportional": true` (each letter of your font as wide as it is).
+**`menus.txt`** may have, beside what the game's own uses: a line `gap` for some room between rows, `! back <text> <help>` for the way back (without one it is added at the end),
+`! looks:<your id>` for the presets, `! plug:<your id>:<page>` for a page of your script, and the menu `keys_all` with every key on one page.
+
+**`style.json`** has the colours `title`, `text`, `selected`, `help`, `arrows`, `panel` (behind a menu at the left) and `bar` (behind the selected row),
+`"mouse": true`, `"left": true` (menus at the left edge), `"rows": 0.4` to `1.5` (the height of a row) `"proportional": true` (each letter of your font as wide as it is),
+`"mark": "#RRGGBB"` (a small corner beside the selected row), `"lower": true` (menus in small letters), `"sliders": true` (numbers can be dragged),
+`"heading": 1` to `4` (the size of the main menu's title) and `"edge": 0.02` to `0.4` (how far from the left the menus begin).
 
 **`settings.cfg`** in a preset has lines as in `user.cfg`. Camera, what the HUD shows and where, sparks, sky, floor colours, sounds, and keys as `KEYBOARD` lines are always allowed.
 With `"config"` in `permissions`, which players see before they switch it on, it may hold nearly every other setting: window, frame limit, network rates, colours of the cycle, instant chats, practice games.
@@ -91,6 +96,7 @@ The game calls these functions if your script has them:
 | `on_round_start()`, `on_round_end()` | |
 | `on_death(name, own)` | a cycle is gone; `own` is true for the player's |
 | `on_frame_hud()`, `on_frame_menu()` | every frame, over the game or beneath the menu. The only place to draw; needs `hud` |
+| `on_line(text)` | a line came into the console, without its colours |
 | `on_chat_show(name, line)` | before a chat line is shown. Return `false` to hide it or a text to show instead; needs `chat` |
 
 What a script can call, by permission:
@@ -98,8 +104,8 @@ What a script can call, by permission:
 | Permission | Functions |
 | --- | --- |
 | none | `log(text)`, `plugin.id`, `plugin.version`, `plugin.has(id)`, `json.encode(table)`, `json.decode(text)` (nil if it is not JSON) |
-| `hud` | `draw.text(x, y, text, size, colour, alpha, "left"/"centre"/"right")`, `draw.text_width(text, size)`, `draw.rect(x, y, w, h, colour, alpha)`, `draw.line(x1, y1, x2, y2, width, colour, alpha)`, `draw.image(file, x, y, w, h, alpha)`, `draw.width()`, `draw.height()` |
-| `game` | `game.time()`, `game.fps()`, `game.me()` with `name, alive, score, ping, speed, rubber, brakes`, `game.players()` with `name, team, score, alive, own, colour` |
+| `hud` | `draw.text(x, y, text, size, colour, alpha, "left"/"centre"/"right")`, `draw.text_width(text, size)`, `draw.rect(x, y, w, h, colour, alpha)`, `draw.line(x1, y1, x2, y2, width, colour, alpha)`, `draw.image(file, x, y, w, h, alpha)`, `draw.width()`, `draw.height()`, `draw.replace("hud"/"scores", true/false)`: your script draws it and the game does not |
+| `game` | `game.time()`, `game.fps()`, `game.me()` with `name, alive, score, ping, speed, rubber, rubber_max, brakes`, `game.players()` with `name, team, score, alive, own, colour, ping`, `game.fastest()` with `name, speed`, `game.shows("speed")`: does the player want it shown (as in `SHOW_SPEED`), `game.scores()`: is the scoreboard open, `game.clock()` with `hour, minute` |
 | `settings` | `settings.get(name, default)`, `settings.set(name, value)`: true, false, numbers and texts, kept between starts |
 | `menu` | In `on_menu` only: `menu.text(text)`, `menu.button(text, function)`, `menu.page(text, page)`, `menu.key(action)`. With `settings` too: `menu.toggle(text, name, default)`, `menu.number(text, name, default, min, max, step)`, `menu.choice(text, name, default, list)`, `menu.input(text, name, default, letters)`. Anywhere: `menu.refresh()` builds the open page again |
 | `sound` | `sound.play(file, volume)`, a `.wav` of yours |

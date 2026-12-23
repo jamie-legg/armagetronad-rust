@@ -5,14 +5,15 @@ const TABLE: &str = include_str!("menus.txt");
 const TH: f32 = 0.11;
 /// What plugins change: menus in place of those of the same name, colours, and a mouse that works in here.
 #[derive(Clone, Copy)]
-pub struct Dress { title: C4, text: [f32; 3], on: [f32; 3], help: [f32; 3], arrows: [f32; 3], pub mouse: bool, panel: Option<[f32; 3]>, bar: Option<[f32; 3]>, left: bool, rows: f32 }
-const PLAIN: Dress = Dress { title: WHITE, text: [1.0; 3], on: [0.8, 0.3, 0.3], help: [1.0; 3], arrows: [1.0, 0.2, 0.2], mouse: false, panel: None, bar: None, left: false, rows: 1.0 };
+pub struct Dress { title: C4, text: [f32; 3], on: [f32; 3], help: [f32; 3], arrows: [f32; 3], pub mouse: bool, panel: Option<[f32; 3]>, bar: Option<[f32; 3]>, left: bool, rows: f32, mark: Option<[f32; 3]>, lower: bool, pub sliders: bool, heading: f32, edge: f32 }
+const PLAIN: Dress = Dress { title: WHITE, text: [1.0; 3], on: [0.8, 0.3, 0.3], help: [1.0; 3], arrows: [1.0, 0.2, 0.2], mouse: false, panel: None, bar: None, left: false, rows: 1.0, mark: None, lower: false, sliders: false, heading: 1.0, edge: 0.06 };
 thread_local! { static LAID: std::cell::RefCell<std::rc::Rc<str>> = std::cell::RefCell::new(TABLE.into()); static DRESS: std::cell::Cell<Dress> = const { std::cell::Cell::new(PLAIN) }; }
 pub fn dressed() -> Dress { DRESS.with(|d| d.get()) }
 pub fn dress(s: &crate::plug::pack::Style) {
     let mut d = PLAIN;
-    for (k, c) in &s.colors { match &**k { "title" => d.title = [c[0], c[1], c[2], 1.0], "text" => d.text = *c, "selected" => d.on = *c, "help" => d.help = *c, "panel" => d.panel = Some(*c), "bar" => d.bar = Some(*c), _ => d.arrows = *c } }
+    for (k, c) in &s.colors { match &**k { "title" => d.title = [c[0], c[1], c[2], 1.0], "text" => d.text = *c, "selected" => d.on = *c, "help" => d.help = *c, "panel" => d.panel = Some(*c), "bar" => d.bar = Some(*c), "mark" => d.mark = Some(*c), _ => d.arrows = *c } }
     d.mouse = s.mouse == Some(true); d.left = s.left == Some(true); d.rows = s.rows.unwrap_or(1.0);
+    d.lower = s.lower == Some(true); d.sliders = s.sliders == Some(true); d.heading = s.heading.unwrap_or(1.0); d.edge = s.edge.unwrap_or(0.06);
     crate::win::MOUSE.store(d.mouse, std::sync::atomic::Ordering::Relaxed);
     DRESS.with(|x| x.set(d))
 }
@@ -30,15 +31,15 @@ pub enum Kind {
     Sub(String), Do(String), Exit, Note,
     Toggle(String), Pick(String, Vec<(String, String, String)>), Num(String, f64, f64, f64), Color(String), Text(String, usize, bool), Key(String),
 }
-pub struct Item { pub kind: Kind, pub text: String, pub help: String }
-pub struct Menu { pub id: String, pub title: String, pub items: Vec<Item>, pub sel: usize, pub off: f32, pub cur: usize, pub center: f32, pub below: f32 }
+pub struct Item { pub kind: Kind, pub text: String, pub help: String, pub gap: bool }
+pub struct Menu { pub id: String, pub title: String, pub items: Vec<Item>, pub sel: usize, pub off: f32, pub cur: usize, pub center: f32, pub below: f32, home: bool }
 /// A page of text that any key closes.
 pub struct Page { pub title: String, pub text: String, pub from: usize }
 
 
 #[derive(Default)]
 pub struct Ui {
-    pub stack: Vec<Menu>, pub page: Option<Page>, pub grab: Option<String>, rep: Option<(u32, char, f64, f64)>, pub frame: u32, pub game: bool, pub net: bool,
+    pub stack: Vec<Menu>, pub page: Option<Page>, pub grab: Option<String>, rep: Option<(u32, char, f64, f64)>, rail: (f32, f32), pub held: bool, pub frame: u32, pub game: bool, pub net: bool,
 }
 /// What the program has to do after a key.
 #[derive(PartialEq, Debug)]
@@ -46,12 +47,12 @@ pub enum Out { None, Closed, Set(String), Do(String) }
 
 fn both(k: &str) -> String { t(k) }
 impl Menu {
-    pub fn new(id: &str, title: String) -> Menu { Menu { id: id.into(), title, items: vec![], sel: 0, off: 0.7, cur: 0, center: 0.0, below: 0.4 } }
-    pub fn add(&mut self, kind: Kind, text: String, help: String) { self.items.push(Item { kind, text, help }) }
+    pub fn new(id: &str, title: String) -> Menu { Menu { id: id.into(), title, items: vec![], sel: 0, off: 0.7, cur: 0, center: 0.0, below: 0.4, home: false } }
+    pub fn add(&mut self, kind: Kind, text: String, help: String) { self.items.push(Item { kind, text, help, gap: false }) }
     pub fn build(id: &str, cfg: &Cfg, game: bool, net: bool) -> Menu {
         let name = cfg.s("PLAYER_1").to_string();
         let mut m = Menu::new(id, String::new());
-        let mut on = false;
+        let (mut on, mut gap) = (false, false);
         let table = LAID.with(|l| l.borrow().clone());
         for l in table.lines() {
             let mut w: Vec<&str> = l.split(' ').collect();
@@ -61,6 +62,8 @@ impl Menu {
                 continue;
             }
             if !on { continue }
+            if w[0] == "gap" { gap = true; continue }
+            let n = m.items.len();
             let ok = match *w.last().unwrap() { "game" => Some(game), "!game" => Some(!game), "local" => Some(game && !net), "net" => Some(net), _ => None };
             if ok == Some(false) { continue }
             if ok.is_some() { w.pop(); }
@@ -72,6 +75,8 @@ impl Menu {
                     m.add(Kind::Sub(k), text, say(w[2], &["1"]))
                 }
                 "!" if k.starts_with("plug:") => { let (id, page) = k[5..].split_once(':').unwrap_or((&k[5..], "")); if crate::plug::app::shows(id) { m.add(Kind::Do(format!("plug:page {id} {page}")), t(w[2]), t(w[3])) } }
+                "!" if k.starts_with("looks:") => m.add(Kind::Do(format!("plug:looks {}", &k[6..])), t(w[2]), t(w[3])),
+                "!" if k == "back" => m.add(Kind::Exit, t(w[2]), t(w[3])),
                 "!" => m.add(Kind::Do(k), t(w[2]), t(w[3])),
                 "t" => m.add(Kind::Toggle(k), t(w[2]), t(w[3])),
                 "c" => m.add(Kind::Color(k), t(w[2]), t(w[3])),
@@ -81,12 +86,17 @@ impl Menu {
                 "w" => { let v = ["640 x 480", "800 x 600", "1024 x 768", "1280 x 720", "1280 x 800", "1280 x 1024", "1366 x 768", "1600 x 900", "1680 x 1050", "1920 x 1080", "2560 x 1440"].map(|s| (s.to_string(), s.to_string(), String::new())).to_vec(); m.add(Kind::Pick(k, v), t(w[2]), t(w[3])) }
                 _ => {}
             }
+            if gap && m.items.len() > n { m.items[n].gap = true; gap = false }
         }
+        let out = m.items.iter().any(|i| matches!(&i.kind, Kind::Exit) || matches!(&i.kind, Kind::Do(a) if a == "quit"));
+        m.home = id == "main" && !game;
         let text = |k: String| Kind::Text(k, 128, false);
         match id {
-            "main" => { if !m.items.iter().any(|i| matches!(&i.kind, Kind::Do(a) if a == "plugins")) { m.add(Kind::Do("plugins".into()), t("plugins"), t("plugins_help")) } m.title = if game { t("ingame_menu_text") } else { say("main_menu_text", &["0.2.9-r"]) }; if game { m.add(Kind::Exit, t("ingame_menu_exit_text"), t("ingame_menu_exit_help")) } else { m.add(Kind::Do("quit".into()), t("main_menu_exit_text"), t("main_menu_exit_help")) } return m }
+            "main" => { if !m.items.iter().any(|i| matches!(&i.kind, Kind::Do(a) if a == "plugins")) { m.add(Kind::Do("plugins".into()), t("plugins"), t("plugins_help")) } m.title = if game { t("ingame_menu_text") } else { say("main_menu_text", &["0.2.9-r"]) }; if out {} else if game { m.add(Kind::Exit, t("ingame_menu_exit_text"), t("ingame_menu_exit_help")) } else { m.add(Kind::Do("quit".into()), t("main_menu_exit_text"), t("main_menu_exit_help")) } return m }
             "play" if game => m.title = t("game_menu_ingame_text"),
             "keys_player" => keys(&mut m, binds::PLAYER),
+            // every key on one page
+            "keys_all" => for l in [binds::CAMERA, binds::GLOBAL, binds::PLAYER] { let n = m.items.len(); keys(&mut m, l); if n > 0 { m.items[n].gap = true } },
             "keys_camera" => keys(&mut m, binds::CAMERA),
             "keys_global" => keys(&mut m, binds::GLOBAL),
             "chat" => for i in 1..=25 { m.add(Kind::Text(format!("INSTANT_CHAT_STRING_1_{i}"), 79, false), say("player_chat_chat", &[&i.to_string()]), t("player_chat_chat_help")) },
@@ -110,7 +120,7 @@ impl Menu {
             },
         }
         let e = (Kind::Exit, t("menuitem_exit_text"), t("menuitem_exit_help"));
-        if id.starts_with("keys_") { m.items.insert(0, Item { kind: e.0, text: e.1, help: e.2 }) } else { m.add(e.0, e.1, e.2) }
+        if out {} else if id.starts_with("keys_") { m.items.insert(0, Item { kind: e.0, text: e.1, help: e.2, gap: false }) } else { m.add(e.0, e.1, e.2) }
         m
     }
     /// The one-line menu the original opens for chat ("Say:") and for the console ("Con:").
@@ -124,9 +134,11 @@ impl Menu {
     pub fn is_line(&self) -> bool { self.below < 0.0 }
     /// How high a row is; plugins may make it smaller.
     fn th(&self) -> f32 { if self.is_line() { TH } else { TH * dressed().rows } }
-    pub fn y(&self, i: usize) -> f32 { self.off - self.th() * (i + 1) as f32 }
+    pub fn y(&self, i: usize) -> f32 { self.off - self.th() * ((i + 1) as f32 + 0.5 * self.items[..=i].iter().filter(|i| i.gap).count() as f32) }
+    /// Where the rows begin; under a big heading the first menu starts lower.
+    fn top(&self) -> f32 { if self.is_line() { -0.7 } else if self.home && dressed().heading > 1.0 { 0.29 } else { 0.7 } }
     pub fn scroll(&mut self, ts: f32) {
-        let (top, bot) = (if self.is_line() { -0.7 } else { 0.7 }, -1.0 + self.below);
+        let (top, bot) = (self.top(), -1.0 + self.below);
         let by = |off: &mut f32, d: f32| { if ts * 15.0 > 1.0 || d.abs() < 1e-6 { *off += d } else { *off += d * (ts * 6.0 / (10.0 * d.abs().sqrt()).min(1.0)).min(1.0) } };
         let y = self.y(self.sel);
         let d = bot + 0.3 - y; if d > 0.0 { by(&mut self.off, d) }
@@ -157,6 +169,8 @@ impl Ui {
     pub fn push(&mut self, mut m: Menu) { self.rep = None; if let Kind::Text(k, ..) = &m.items[m.sel].kind { if !m.is_line() { m.cur = cfg_len(k) } } self.stack.push(m) }
     pub fn close(&mut self) { self.stack.clear(); self.page = None; self.grab = None; self.rep = None }
     pub fn up(&mut self) { self.rep = None }
+    /// Which row of which menu is chosen.
+    pub fn at(&self) -> (usize, usize) { (self.stack.len(), self.stack.last().map_or(0, |m| m.sel)) }
     /// A held key acts again, faster and faster.
     pub fn repeat(&mut self, cfg: &mut Cfg, now: f64) -> Out {
         let Some((k, c, at, rate)) = self.rep else { return Out::None };
@@ -254,6 +268,18 @@ impl Ui {
         if self.page.is_some() || self.grab.is_some() || self.typing() || !(-0.7..0.8).contains(&y) { return }
         if let Some(m) = self.stack.last_mut() { if let Some(i) = Self::under(m, y) { if i != m.sel { m.sel = i; if let Kind::Text(k, ..) = &m.items[i].kind { m.cur = cfg.s(k).chars().count() } } } }
     }
+    /// The mouse pulls the slider it went down on.
+    pub fn slide(&mut self, x: f32, cfg: &mut Cfg) -> Out {
+        let Some(Kind::Num(k, lo, hi, s)) = self.stack.last().map(|m| &m.items[m.sel].kind) else { self.held = false; return Out::None };
+        let f = ((x - self.rail.0) / (self.rail.1 - self.rail.0).max(1e-6)).clamp(0.0, 1.0) as f64;
+        let v = num((lo + (f * (hi - lo) / s).round() * s).clamp(*lo, *hi));
+        if num(cfg.f(k)) == v { return Out::None }
+        let k = k.clone();
+        cfg.set(&k, &v);
+        Out::Set(k)
+    }
+    /// Is the mouse on the slider of the chosen row?
+    pub fn grips(&self, x: f32, y: f32) -> bool { dressed().sliders && self.page.is_none() && x > self.rail.0 - 0.02 && x < self.rail.1 + 0.02 && self.stack.last().is_some_and(|m| matches!(m.items[m.sel].kind, Kind::Num(..)) && Self::under(m, y) == Some(m.sel)) }
     /// A mouse button in a menu as the key it stands for: left chooses, right goes back, or down for a value; the wheel moves.
     pub fn click(&self, b: u16, y: f32) -> u32 {
         if self.page.is_some() { return if b == 0x204 { 0x26 } else if b == 0x205 { 0x28 } else { 13 } }
@@ -276,27 +302,30 @@ impl Ui {
         let Some(m) = self.stack.last_mut() else { return };
         m.scroll(ts);
         let w = 0.05 * r.size.1 as f32 / r.size.0 as f32 * 4.0 / 3.0;
-        let (top, bot) = (if m.is_line() { -0.7 } else { 0.7 }, -1.0 + m.below);
+        let (top, bot) = (m.top(), -1.0 + m.below);
         if let Kind::Color(_) = m.items[m.sel].kind { let c = crate::scene::valid(cfg.color().map(|c| c as f32 / 15.0), 1.0); r.rect(0.8, -0.98, 0.98, -0.8, [c[0], c[1], c[2], 1.0]) }
         let d = dressed();
         // a menu at the left: names from one edge, values from a second one, on a panel as wide as they need
         let left = d.left && !m.is_line();
         let (th, one) = (m.th(), r.size.1 as f32 / r.size.0 as f32 * 16.0 / 9.0);
         let wide = m.items.iter().any(|i| !matches!(i.kind, Kind::Sub(_) | Kind::Do(_) | Kind::Exit)) || m.id.starts_with("plug");
-        let (w, edge, end) = (if proportional_on() { th * 0.5 * r.size.1 as f32 / r.size.0 as f32 } else { w * d.rows }, 0.06 * one - 1.0, (if wide { 1.15 } else { 0.42 } * one - 1.0).min(1.0));
+        let (w, edge, end) = (if proportional_on() { th * 0.5 * r.size.1 as f32 / r.size.0 as f32 } else { w * d.rows }, d.edge * one - 1.0, ((d.edge + if wide { 1.09 } else { 0.36 }) * one - 1.0).min(1.0));
         if left { if let Some(c) = d.panel { r.rect(-1.0, -1.0, end, 1.0, [c[0], c[1], c[2], 0.96]) } }
         let fit = |s: &str, x: f32, to: f32| (((to - x) / (w * if proportional_on() { cells(&plain(s)) } else { len(s) as f32 }.max(1.0))).min(1.0), x);
-        let glow = if d.bar.is_some() { 1.0 } else { 1.0 + 0.3 * (now * 10.0).sin() as f32 };
+        let low = |s: &str| if d.lower && !s.contains("0x") { s.to_lowercase() } else { s.into() };
+        let glow = if d.bar.is_some() || d.mark.is_some() { 1.0 } else { 1.0 + 0.3 * (now * 10.0).sin() as f32 };
         for (i, it) in m.items.iter().enumerate() {
             let (y, on) = (m.y(i), i == m.sel);
             let mut a = 1.0;
             if !on { if y <= bot || y >= top { continue } if y < bot + 0.1 { a = (y - bot) / 0.1 } if y > top - 0.1 { a = (top - y) / 0.1 } }
             let c = if on { [d.on[0] * glow, d.on[1] * glow, d.on[2] * glow, 1.0] } else { [d.text[0], d.text[1], d.text[2], a] };
             if let Some(b) = d.bar.filter(|_| on && !matches!(it.kind, Kind::Note)) { let (a, e) = if left { (edge - 0.02 * one, end - 0.03 * one) } else { (-0.95, 0.95) }; r.rect(a, y - th * 0.46, e, y + th * 0.46, [b[0], b[1], b[2], 1.0]) }
+            if let Some(b) = d.mark.filter(|_| on && left) { let c = [b[0], b[1], b[2], 1.0]; let (x, px) = (edge - 0.03 * one, 2.0 / r.size.1 as f32); r.rect(x, y - th * 0.25, x + 0.004 * one, y + th * 0.25, c); r.rect(x, y - th * 0.25, x + 0.014 * one, y - th * 0.25 + 3.0 * px, c) }
+            let name = low(&it.text);
             let mut cur = None;
             let mut codes = Codes::Use;
             let v = match &it.kind {
-                Kind::Sub(_) | Kind::Do(_) | Kind::Exit | Kind::Note => { if left { let (k, x) = fit(&it.text, edge, end - 0.03 * one); r.text(x, y, w * k, th * k, &it.text, -1, c, None, Codes::Use) } else { r.text(m.center, y, w, th, &it.text, 0, c, None, Codes::Use) } continue }
+                Kind::Sub(_) | Kind::Do(_) | Kind::Exit | Kind::Note => { if left { let (k, x) = fit(&name, edge, end - 0.03 * one); r.text(x, y, w * k, th * k, &name, -1, c, None, Codes::Use) } else { r.text(m.center, y, w, th, &it.text, 0, c, None, Codes::Use) } continue }
                 Kind::Toggle(k) => t(if cfg.b(k) { "menuitem_toggle_on" } else { "menuitem_toggle_off" }),
                 Kind::Pick(k, v) => pick(cfg, k, v).map_or(cfg.s(k).to_string(), |i| v[i].1.clone()),
                 Kind::Num(k, ..) => num(cfg.f(k)),
@@ -313,14 +342,25 @@ impl Ui {
             };
             if left {
                 let mid = edge + (end - edge) * 0.55;
-                let (k, x) = fit(&it.text, edge, mid - 0.02 * one); r.text(x, y, w * k, th * k, &it.text, -1, c, None, Codes::Use);
+                let (k, x) = fit(&name, edge, mid - 0.02 * one); r.text(x, y, w * k, th * k, &name, -1, c, None, Codes::Use);
+                let mut mid = mid;
+                if let (true, Kind::Num(n, lo, hi, _)) = (d.sliders, &it.kind) {
+                    // a line to pull along, and the number behind it
+                    let (a, b, px) = (mid, mid + 0.3 * one, 2.0 / r.size.1 as f32);
+                    let at = a + (b - a) * ((cfg.f(n) - lo) / (hi - lo)).clamp(0.0, 1.0) as f32;
+                    let [q, g, h] = d.text;
+                    r.rect(a, y - px, b, y + px, [q, g, h, 0.25 * c[3]]); r.rect(a, y - px, at, y + px, [q, g, h, 0.6 * c[3]]); r.rect(at - 0.004 * one, y - th * 0.2, at + 0.004 * one, y + th * 0.2, [q, g, h, c[3]]);
+                    if on { self.rail = (a, b) }
+                    mid = b + 0.04 * one;
+                }
+                let v = if matches!(it.kind, Kind::Toggle(_) | Kind::Pick(..) | Kind::Key(_)) { low(&v) } else { v };
                 let (k, x) = fit(&v, mid, end - 0.04 * one); r.text(x, y, w * k, th * k, &v, -1, c, cur, codes);
                 continue
             }
             r.text(m.center - 0.02, y, w, th, &it.text, 1, c, None, Codes::Use);
             r.text(m.center + 0.02, y, w, th, &v, -1, c, cur, codes);
         }
-        if left { let (k, x) = fit(&m.title, edge, edge + (end - 0.03 * one - edge) / 1.2); let k = k * 1.2; r.text(x, top + TH, w * k, th * k, &m.title, -1, d.title, None, Codes::Use) }
+        if left { let big = if m.home { 1.2 * d.heading } else { 1.2 }; let title = low(&m.title); let (k, x) = if m.home && d.heading > 1.0 { (1.0, edge) } else { fit(&title, edge, edge + (end - 0.03 * one - edge) / big) }; let k = k * big; r.text(x, top + TH * big.max(1.7) / 1.7, w * k, th * k, &title, -1, d.title, None, Codes::Use) }
         else { r.text(0.0, top + TH * 1.2, 0.05 * 1.2 * asp, TH * 1.2, &m.title, 0, d.title, None, Codes::Use) }
         if m.is_line() { return }
         if !left { arrows(r, m.y(m.items.len() - 1) < bot + 0.1, m.y(0) > top, top, bot, now) }
@@ -330,7 +370,8 @@ impl Ui {
         let mut f = Field::new(r.size, -0.95, bot - 0.04, CW * asp, CH).color(d.help, 1.0);
         if left { f = Field::new(r.size, edge, bot - 0.04, CW * asp * 0.62, CH * 0.62).color(d.help, 1.0); f.width = ((end - 0.03 * one - edge) / f.cw) as i32 } else {
         f.width = (if matches!(it.kind, Kind::Color(_)) { 1.7 } else { 1.9 } / f.cw) as i32 }
-        r.write(&mut f, &help, Codes::Use);
+        if left { help = low(&help) }
+        r.write(&mut f.own(r.size), &help, Codes::Use);
     }
 }
 fn cfg_len(_: &str) -> usize { 9999 }
@@ -392,6 +433,18 @@ mod tests {
             for s in m.items.iter().flat_map(|i| [&i.text, &i.help]).chain([&m.title]) { assert!(!(s.contains('_') && !s.contains(' ')), "{id}: no text for {s}") }
             for i in &m.items { if let Kind::Pick(k, v) = &i.kind { for o in v { assert!(!o.1.contains('_') && o.2 != format!("{}_help", o.1), "{k}: no text for {}", o.1) } } match &i.kind { Kind::Sub(k) => assert!(ids.contains(&&**k) || k.starts_with("book"), "{k}"), Kind::Toggle(k) | Kind::Pick(k, _) | Kind::Color(k) | Kind::Num(k, ..) => assert!(cfg.has(k), "{k}"), _ => {} } }
         } }
+    }
+    #[test] fn a_plugins_menu_has_gaps_a_way_back_and_sliders() {
+        lay("= main a\n> play x\ngap net\ngap\n! back a b game\n! quit a b !game\n= sound a\nr CAMERA_CUSTOM_RISE 0 100 .5 a b\n= keys_all a\n! back a b\n");
+        let cfg = Cfg::new();
+        for (g, n) in [(false, 2), (true, 2)] { let m = Menu::build("main", &cfg, g, false); let k: Vec<bool> = m.items.iter().filter(|i| !matches!(&i.kind, Kind::Do(a) if a == "plugins")).map(|i| i.gap).collect(); assert_eq!((k.len(), k.last()), (n, Some(&true)), "{g}"); }
+        let m = Menu::build("keys_all", &cfg, false, false);
+        assert_eq!((m.items.iter().filter(|i| matches!(i.kind, Kind::Exit)).count(), m.items.iter().filter(|i| i.gap).count()), (1, 3));
+        let (mut u, mut c) = (Ui::default(), Cfg::new());
+        u.enter("sound", &c); u.rail = (0.0, 1.0);
+        assert_eq!(u.slide(0.252, &mut c), Out::Set("CAMERA_CUSTOM_RISE".into())); assert_eq!(c.f("CAMERA_CUSTOM_RISE"), 25.0);
+        assert_eq!(u.slide(0.251, &mut c), Out::None); u.slide(9.0, &mut c); assert_eq!(c.f("CAMERA_CUSTOM_RISE"), 100.0);
+        lay("");
     }
     #[test] fn a_space_is_a_letter_where_text_is_written() {
         let mut cfg = Cfg::new(); let mut u = Ui::default();

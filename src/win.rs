@@ -62,7 +62,7 @@ pub type H = *mut c_void;
 pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
 pub enum In { Key(u32, u16, bool), Char(char), Close, Blur, Focus, /// the mouse, from the bottom at -1 to the top at 1; only while a plugin wants it in the menus
-    Mouse(f32) }
+    Mouse(f32, f32) }
 use std::cell::RefCell;
 thread_local! { static SHIFT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 pub fn shift() -> bool { SHIFT.with(|s| s.get()) }
@@ -85,7 +85,7 @@ extern "system" fn proc_(h: H, m: u32, w: usize, l: isize) -> isize {
         0x102 => { if let Some(c) = char::from_u32(w as u32) { push(In::Char(c)) } return 0 }
         0x200 if MOUSE.load(std::sync::atomic::Ordering::Relaxed) => {
             let mut r = RECT::default(); unsafe { GetClientRect(h, &mut r); }
-            if r.b > 0 { push(In::Mouse(1.0 - ((l >> 16) as i16) as f32 * 2.0 / r.b as f32)) }
+            if r.b > 0 && r.r > 0 { push(In::Mouse((l as i16) as f32 * 2.0 / r.r as f32 - 1.0, 1.0 - ((l >> 16) as i16) as f32 * 2.0 / r.b as f32)) }
         }
         0x201 | 0x202 => button(1, m == 0x201),
         0x204 | 0x205 => button(3, m == 0x204),

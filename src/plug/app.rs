@@ -9,7 +9,7 @@ pub fn shows(id: &str) -> bool { PAGES.with(|p| p.borrow().iter().any(|x| x == i
 
 /// What was so in the last frame, to tell plugins what is new.
 #[derive(Default)]
-pub struct Track { pub mouse: f32, look: look::Look, players: BTreeMap<u16, (String, bool)>, round: Option<u32>, second: f64, wanted: String, page: String }
+pub struct Track { pub mouse: (f32, f32), look: look::Look, players: BTreeMap<u16, (String, bool)>, round: Option<u32>, second: f64, wanted: String, page: String }
 
 /// Draws what the plugins want in this frame. Their picture is 1080 high, and as wide as the window makes it.
 pub fn plug_draw(p: &mut Plugins, r: &mut Renderer, hook: &CStr) {
@@ -87,11 +87,13 @@ impl App {
             let (w, name) = (g.world(), |n: &str| text::plain(n));
             s.time = Some(g.now());
             let own = g.me().and_then(|i| w.cyc.get(i)).filter(|c| c.alive);
-            s.players = self.rows.0.iter().filter(|r| r.active).map(|r| Player { name: name(&r.name), team: self.rows.1.iter().find(|t| t.id == r.team).map_or(String::new(), |t| name(&t.name)), color: r.color, score: r.score, alive: r.alive, own: r.me }).collect();
-            s.me = self.rows.0.iter().find(|r| r.me).map(|r| Me { name: name(&r.name), alive: own.is_some(), score: r.score, ping: (r.ping * 1000.0).round(), speed: own.map_or(0.0, |c| c.speed()), rubber: own.map_or(0.0, |c| (c.rubber / w.set.rubber.max(0.01)).clamp(0.0, 1.0)), brakes: own.map_or(0.0, |c| c.brake_res.clamp(0.0, 1.0)) });
+            s.players = self.rows.0.iter().filter(|r| r.active).map(|r| Player { name: name(&r.name), team: self.rows.1.iter().find(|t| t.id == r.team).map_or(String::new(), |t| name(&t.name)), color: r.color, score: r.score, alive: r.alive, own: r.me, ping: (r.ping * 1000.0).round() }).collect();
+            s.me = self.rows.0.iter().find(|r| r.me).map(|r| Me { name: name(&r.name), alive: own.is_some(), score: r.score, ping: (r.ping * 1000.0).round(), speed: own.map_or(0.0, |c| c.speed()), rubber_max: w.set.rubber, rubber: own.map_or(0.0, |c| (c.rubber / w.set.rubber.max(0.01)).clamp(0.0, 1.0)), brakes: own.map_or(0.0, |c| c.brake_res.clamp(0.0, 1.0)) });
             if let Game::N(c) = g { s.address = Some(c.address()); s.ticket = w.set.plugins_ticket.chars().take(500).collect() }
             if !at.online { let me = g.me(); s.cycles = Some(w.cyc.iter().enumerate().map(|(i, c)| Cycle { name: name(&c.name), own: Some(i) == me, alive: c.alive, x: c.pos.x, y: c.pos.y, dx: c.dir.x, dy: c.dir.y, speed: c.speed() }).collect()) }
         }
+        s.fastest = self.fastest.clone(); s.scores = self.scores;
+        s.shows = ["HUD", "SPEED", "RUBBER", "BRAKE", "SCORE", "FASTEST", "ALIVE", "PING", "FPS", "TIME", "TIME_24"].into_iter().filter(|k| self.cfg.b(&format!("SHOW_{k}"))).collect();
         self.plug.snap = Rc::new(s);
     }
     /// Rounds and deaths, as they happen.
@@ -160,12 +162,7 @@ impl App {
             self.cfg.set(&format!(".PLUGON:{id}"), if p.on { "1" } else { "0" });
             if !p.files.is_empty() {
                 m.add(Kind::Toggle(format!(".PLUGON:{id}")), t("plugins_use"), t("plugins_use_help"));
-                if !p.presets.is_empty() {
-                    let now = p.preset(&self.cfg).to_string();
-                    self.cfg.set(&format!(".PLUGPRE:{id}"), &now);
-                    let all = std::iter::once((String::new(), t("plugins_no_preset"), String::new())).chain(p.presets.iter().map(|n| (n.clone(), cut(n), String::new()))).collect();
-                    m.add(Kind::Pick(format!(".PLUGPRE:{id}"), all), t("plugins_preset"), t("plugins_preset_help"));
-                }
+                presets(p, &mut m, &mut self.cfg);
                 if p.running && i.may("menu") { m.add(Kind::Do(format!("plug:page {id} ")), t("plugins_page"), t("plugins_page_help")) }
                 for (a, n) in &i.actions { m.add(Kind::Key(format!("PLUGIN:{id}:{a}")), cut(n), t("plugins_key_help")) }
             }
@@ -178,6 +175,10 @@ impl App {
                 for (k, words) in MAY { if i.may(k) { note(&mut m, &if k == "web" { format!("It may talk to {}.", i.hosts.join(", ")) } else { format!("It may {words}.") }) } }
                 if !i.needs.is_empty() { note(&mut m, &format!("It needs {}.", i.needs.iter().map(|n| n.0.clone()).collect::<Vec<_>>().join(", "))) }
             }
+        } else if let Some(id) = id.strip_prefix("pluglook:") {
+            let p = &self.plug.all[self.plug.find(id)?];
+            m.title = cut(&p.host.info.name);
+            presets(p, &mut m, &mut self.cfg);
         } else if let Some((id, page)) = id.strip_prefix("plugin:").and_then(|r| r.split_once(':')) {
             m.title = self.plug.find(id).map_or(String::new(), |i| cut(&self.plug.all[i].host.info.name));
             for r in self.plug.page(id, page).unwrap_or_default() {
@@ -208,6 +209,7 @@ impl App {
         match w[0] {
             "list" => self.plug_open("plugins"),
             "show" => self.plug_open(&format!("plugshow:{id}")),
+            "looks" => self.plug_open(&format!("pluglook:{id}")),
             "find" => { self.plug.note.clear(); self.plug.refresh(false); self.plug_open("plugfind") }
             "again" => { let c = std::mem::replace(&mut self.cfg, Cfg::new()); self.plug.scan(&c); self.cfg = c; self.plug.note.clear() }
             "get" => match self.plug.find(id).map(|i| version(&self.plug.all[i].host.info.version)) { Some(v) if self.plug.list.all.iter().any(|e| e.id == id && version(&e.version) <= v) => self.plug_open(&format!("plugshow:{id}")), _ => self.plug.install(id) },
@@ -223,7 +225,7 @@ impl App {
         let window = |c: &Cfg| ["FULLSCREEN", "WINDOW_SIZE", "ARMAGETRON_VSYNC"].map(|k| c.s(k).to_string());
         let was = window(&self.cfg);
         if let Some(id) = k.strip_prefix(".PLUGON:") { self.plug.switch(id, v == "1", &mut self.cfg) }
-        if let Some(id) = k.strip_prefix(".PLUGPRE:") { self.plug.choose(id, &v, &mut self.cfg) }
+        if let Some((id, g)) = k.strip_prefix(".PLUGPRE:").and_then(|k| k.split_once(':')) { self.plug.choose(id, g, &v, &mut self.cfg) }
         if window(&self.cfg) != was { self.window = true; self.full = true }
         let Some((id, k)) = k.strip_prefix(".PLUG:").and_then(|r| r.split_once(':')) else { return };
         let Some(i) = self.plug.find(id).filter(|i| self.plug.all[*i].running) else { return };
@@ -234,5 +236,15 @@ impl App {
     }
     /// "id:action", by a key the player bound to it.
     pub fn plug_key(&mut self, a: &str) { if let Some((id, a)) = a.split_once(':') { self.plug.action(id, a) } }
+}
+/// A row for each group of presets.
+fn presets(p: &super::Plugin, m: &mut Menu, cfg: &mut Cfg) {
+    for g in p.groups() {
+        let k = format!(".PLUGPRE:{}:{g}", p.host.info.id);
+        let now = p.chosen(cfg).into_iter().find(|c| super::group(c).0 == g).unwrap_or("").to_string();
+        cfg.set(&k, &now);
+        let all = std::iter::once((String::new(), t("plugins_no_preset"), String::new())).chain(p.presets.iter().filter(|n| super::group(n).0 == g).map(|n| (n.clone(), cut(super::group(n).1), String::new()))).collect();
+        m.add(Kind::Pick(k, all), if g.is_empty() { t("plugins_preset") } else { cut(g) }, t("plugins_preset_help"));
+    }
 }
 fn first(m: &Menu) -> usize { m.items.iter().position(|i| !matches!(i.kind, Kind::Note)).unwrap_or(0) }

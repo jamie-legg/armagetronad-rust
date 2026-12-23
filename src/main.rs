@@ -388,14 +388,15 @@ impl App {
             In::Close => self.quit = true,
             // the original's way out, from anywhere
             In::Key(27, _, true) if win::shift() => self.quit = true,
-            In::Mouse(y) => { self.plug_at.mouse = y; if self.browser.is_none() { self.ui.point(y, &self.cfg) } }
+            In::Mouse(x, y) => { self.plug_at.mouse = (x, y); if self.ui.held { if let Out::Set(k) = self.ui.slide(x, &mut self.cfg) { self.changed(&k) } } else if self.browser.is_none() { let n = self.ui.at(); self.ui.point(y, &self.cfg); if n != self.ui.at() { audio::menu(0) } } }
+            In::Key(0, 0x201, down) if self.browser.is_none() && (!down && self.ui.held || down && self.ui.open() && self.ui.grab.is_none() && self.ui.grips(self.plug_at.mouse.0, self.plug_at.mouse.1)) => { self.ui.held = down; if down { if let Out::Set(k) = self.ui.slide(self.plug_at.mouse.0, &mut self.cfg) { self.changed(&k) } } }
             // on the way into a server it stops the attempt
             In::Key(27, _, true) if matches!(&self.game, Some(Game::N(c)) if !c.seen()) => { self.con.print(&t("network_login_failed_abort"), self.clock); self.leave() }
             In::Focus => self.away = false,
             In::Blur => { self.away = true; self.let_go(); self.ui.up(); if let Some(b) = &mut self.browser { b.up() } }
             In::Key(_, _, true) if self.title == Some(None) => { self.title = Some(Some(self.clock)); self.eat = true }
             In::Char(c) => if self.ui.open() && !c.is_control() { self.menu_key(0, c, 0) },
-            In::Key(0, code @ 0x201..=0x205, down) if self.ui.open() && self.ui.grab.is_none() && menu::dressed().mouse => { let k = if self.browser.is_some() { [13, 0, 27, 0x26, 0x28][code as usize - 0x201] } else { self.ui.click(code, self.plug_at.mouse) }; if down && k != 0 { self.menu_key(k, '\0', 0) } self.ui.up(); if let Some(b) = &mut self.browser { b.up() } }
+            In::Key(0, code @ 0x201..=0x205, down) if self.ui.open() && self.ui.grab.is_none() && menu::dressed().mouse => { let k = if self.browser.is_some() { [13, 0, 27, 0x26, 0x28][code as usize - 0x201] } else { self.ui.click(code, self.plug_at.mouse.1) }; if down && k != 0 { self.menu_key(k, '\0', 0) } self.ui.up(); if let Some(b) = &mut self.browser { b.up() } }
             // the letter that follows is what counts; the key alone would be taken for Enter
             In::Key(32, _, true) if self.ui.open() && self.browser.is_none() && self.ui.writes() => {}
             In::Key(k, code, down) if self.ui.open() => if down { self.menu_key(k, '\0', code) } else { self.ui.up(); if let Some(b) = &mut self.browser { b.up() } },
@@ -431,7 +432,10 @@ impl App {
                 return;
             } }
         }
-        match self.ui.key(k, c, scan, &mut self.cfg, self.clock) {
+        let n = self.ui.at();
+        let out = self.ui.key(k, c, scan, &mut self.cfg, self.clock);
+        if out != Out::None || k == 13 { audio::menu(1) } else if n != self.ui.at() { audio::menu(0) }
+        match out {
             Out::Do(a) => { self.act(&a); self.eat = k == 13 }
             Out::Set(k) => self.changed(&k),
             Out::Closed => if self.game.is_none() { self.ui.enter("main", &self.cfg) } else { self.eat = true; self.cfg.save() },
@@ -560,7 +564,7 @@ impl App {
         }
         audio::MOST.store(self.cfg.i("SOUND_SOURCES").max(2) as usize, std::sync::atomic::Ordering::Relaxed);
         let g = self.game.as_mut().unwrap();
-        for s in g.say() { match s { Say::Con(s) => self.con.print(&s, clock), Say::Chat(n, s) => if !self.plug.live { self.con.print(&s, clock) } else if let Some(s) = self.plug.chat(&n, s) { self.con.print(&s, clock) }, Say::Center(s, t) => self.con.center(&s, t, clock), Say::Page(a, b, t) => { self.scores = false; self.notice = Some((format!("{a}\n{b}\n"), clock + t)); self.ui.page = Some(Page { title: a, text: b, from: 0 }) } } }
+        for s in g.say() { match s { Say::Con(s) => { if self.plug.live { let s = text::plain(&s); self.plug.every(c"on_line", &[plug::script::Arg::Str(s.trim_end())]) } self.con.print(&s, clock) } Say::Chat(n, s) => if !self.plug.live { self.con.print(&s, clock) } else if let Some(s) = self.plug.chat(&n, s) { self.con.print(&s, clock) }, Say::Center(s, t) => self.con.center(&s, t, clock), Say::Page(a, b, t) => { self.scores = false; self.notice = Some((format!("{a}\n{b}\n"), clock + t)); self.ui.page = Some(Page { title: a, text: b, from: 0 }) } } }
         if let Some((w, s)) = over { return self.lost(w, &s) }
         self.rows = g.rows();
         self.settle();
@@ -692,9 +696,9 @@ impl App {
                     r.ink = ink; r.names(&look, dt, &mut self.seen); r.ink = false;
                     self.con.draw(r, &self.cfg, clock, height, self.ui.typing() || online);
                     if menu { r.rect(-1.0, -1.0, 1.0, 1.0, [0.0, 0.0, 0.0, self.dark]) }
-                    r.ink = ink; r.hud(&mut Hud { menu, look: &look, rows: &self.rows.0, fps: self.fps, zones, typing: self.ui.typing(), fastest: &mut self.fastest }); r.ink = false;
+                    r.ink = ink; r.hud(&mut Hud { menu, look: &look, rows: &self.rows.0, fps: self.fps, zones, typing: self.ui.typing(), taken: self.plug.replaces("hud"), fastest: &mut self.fastest }); r.ink = false;
                     if self.plug.live && !menu { plug_draw(&mut self.plug, r, c"on_frame_hud") }
-                    if self.scores && !menu { r.ink = ink; r.scores(&self.rows.0, &self.rows.1); r.ink = false }
+                    if self.scores && !menu && !self.plug.replaces("scores") { r.ink = ink; r.scores(&self.rows.0, &self.rows.1); r.ink = false }
                 } else {
                     // between rounds there is nothing but the console, in its full height
                     self.con.draw(r, &self.cfg, clock, 100, true);

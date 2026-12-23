@@ -4,7 +4,7 @@
 
 The commit is exported to a folder of its own in target/package, tested and built there, so
 nothing uncommitted and nothing from a folder the game is played from can get in. The zip holds
-rcl.exe, a README, the licences, the plugin guide with its samples, and the complete source
+rcl.exe, a README, the licences, the plugins of plugins/, the plugin guide with its samples, and the complete source
 (the GPL wants the source with the program). Beside it goes the
 .sha256 file the site's publish script checks.
 """
@@ -32,6 +32,11 @@ the original's keys: Left and Right turn, Down brakes, V switches the view, Ente
 shows the scores, Esc opens the menu. Change keys and camera under Player Setup.
 An AI agent can set up keys and camera for you: give it AGENT-SETUP.md from this folder.
 Settings are kept in user.cfg next to rcl.exe. Delete that file to start over.
+
+PLUGINS
+Two come with it, both off: the game is the original until you switch one on, under Plugins in
+the main menu. Modern UI has shorter menus with the mouse, its own font, sounds and in-game
+display. RCLVA is a preview; it is not connected to anything yet and does not verify you.
 
 UPDATE
 Close the game and extract the new version over the old one. user.cfg stays.
@@ -98,6 +103,10 @@ def main():
         put["source/" + rel] = f.read_bytes()
         if rel.startswith("samples/"):
             put[rel] = f.read_bytes()
+
+    for d in sorted(p for p in (src / "plugins").iterdir() if p.is_dir()):
+        run(sys.executable, "-I", str(src / "tools" / "plugin.py"), "pack", str(d), stdout=subprocess.DEVNULL)
+        put[f"plugins/{d.name}.rclp"] = (src / "plugins" / f"{d.name}.rclp").read_bytes()
 
     # nothing personal: this PC's user name and folders, private files, keys
     user = re.escape(Path.home().name).encode()

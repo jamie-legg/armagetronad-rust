@@ -1,0 +1,10 @@
+{
+  "id": "modern-ui",
+  "name": "Modern UI",
+  "version": "0.1.0",
+  "api": 2,
+  "author": "RCL (draft)",
+  "licence": "GPL-2.0-or-later; font Manrope under OFL-1.1",
+  "summary": "Short menus with the mouse, a clear font and a new in-game display",
+  "permissions": ["hud", "game", "settings", "menu"]
+}

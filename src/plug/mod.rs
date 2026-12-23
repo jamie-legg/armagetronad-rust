@@ -8,6 +8,8 @@ use pack::*;
 use script::*;
 use std::{ffi::CStr, path::PathBuf, rc::Rc, sync::mpsc::{channel, Receiver, Sender}};
 
+/// "group.name" in two; most presets have no group.
+pub fn group(p: &str) -> (&str, &str) { p.split_once('.').unwrap_or(("", p)) }
 #[derive(Default)]
 pub struct Plugin {
     pub host: Host, pub files: Rc<Files>, pub sha: String, pub presets: Vec<String>,
@@ -17,7 +19,10 @@ pub struct Plugin {
     failed: bool, script: Option<Script>, frames: u32, spent: f64, waiting: u32, sent: Vec<f64>, turn: i32,
 }
 impl Plugin {
+    /// The presets chosen, one of each group. `camera.wide` is `wide` of the group `camera`.
     pub fn preset<'a>(&self, cfg: &'a Cfg) -> &'a str { cfg.s(&format!("RCL_PLUGIN_PRESET_{}", self.host.info.id.to_uppercase())) }
+    pub fn chosen<'a>(&self, cfg: &'a Cfg) -> Vec<&'a str> { self.preset(cfg).split('|').filter(|s| !s.is_empty()).collect() }
+    pub fn groups(&self) -> Vec<&str> { let mut v: Vec<&str> = vec![]; for p in &self.presets { let g = group(p).0; if !v.contains(&g) { v.push(g) } } v }
     fn read(id: &str, files: Result<Files, String>, sha: String, folder: bool) -> Plugin {
         let mut p = Plugin { sha, folder, ..Default::default() };
         p.host.info.id = id.into(); p.host.info.name = id.into();
@@ -82,6 +87,8 @@ impl Plugins {
         self.all.sort_by_key(|p| p.host.info.name.to_lowercase());
         self.changed = true;
     }
+    /// Does a running script draw this part of the screen instead of the game?
+    pub fn replaces(&self, what: &str) -> bool { self.live && self.all.iter().any(|p| p.running && p.host.replaces.contains(what)) }
     pub fn find(&self, id: &str) -> Option<usize> { self.all.iter().position(|p| p.host.info.id == id) }
     #[cfg(test)] fn runs(&self, id: &str) -> bool { self.find(id).is_some_and(|i| self.all[i].running) }
     pub fn reviewed(&self, p: &Plugin) -> bool { !p.sha.is_empty() && self.list.all.iter().any(|e| e.reviewed && e.sha == p.sha) }
@@ -107,8 +114,12 @@ impl Plugins {
         cfg.save();
         self.changed = true;
     }
-    pub fn choose(&mut self, id: &str, preset: &str, cfg: &mut Cfg) {
+    /// Another preset, or none, of one group.
+    pub fn choose(&mut self, id: &str, of: &str, preset: &str, cfg: &mut Cfg) {
         let Some(i) = self.find(id) else { return };
+        let mut all: Vec<String> = self.all[i].chosen(cfg).into_iter().filter(|p| group(p).0 != of).map(String::from).collect();
+        if !preset.is_empty() { all.push(preset.into()) }
+        let preset = &*all.join("|");
         cfg.set(&format!("RCL_PLUGIN_PRESET_{}", id.to_uppercase()), preset);
         if self.all[i].on { look::choose(&self.all[i], preset, &self.undo_file(id), cfg) }
         cfg.save();
@@ -150,7 +161,7 @@ impl Plugins {
         if !self.all[i].running { return }
         self.save(i);
         let p = &mut self.all[i];
-        p.running = false; p.script = None; p.host.draw.clear(); p.host.rows.clear(); p.host.asks.clear();
+        p.running = false; p.script = None; p.host.replaces.clear(); p.host.draw.clear(); p.host.rows.clear(); p.host.asks.clear();
         if !why.is_empty() { p.why = why.into(); p.failed = true; let s = format!("switched off: {why}"); self.asks.push((p.host.info.id.clone(), Ask::Log(s))) }
         self.live = self.all.iter().any(|p| p.running);
         self.relook = true; self.changed = true;

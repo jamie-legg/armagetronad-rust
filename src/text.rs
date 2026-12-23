@@ -64,18 +64,23 @@ pub struct Field {
     pub base: [f32; 3], pub alpha: f32, col: [f32; 3], small: bool, x: i32, pub line: i32,
     pub cursor: Option<(u8, usize)>,
     /// where the next letter goes when each has its own width
-    pen: Option<f32>,
+    pen: Option<f32>, row: i32,
 }
 impl Field {
     pub fn new(size: (i32, i32), left: f32, top: f32, cw: f32, ch: f32) -> Field {
         let (w, h) = (size.0 as f32, size.1 as f32);
-        let mut f = Field { left, top, cw, ch, width: 0, indent: 0, base: [1.0; 3], alpha: 1.0, col: [1.0; 3], small: cw * w < 20.0 || ch * h < 40.0, x: 0, line: 0, cursor: None, pen: None };
+        let mut f = Field { left, top, cw, ch, width: 0, indent: 0, base: [1.0; 3], alpha: 1.0, col: [1.0; 3], small: cw * w < 20.0 || ch * h < 40.0, x: 0, line: 0, cursor: None, pen: None, row: 0 };
         if cw * w <= 10.0001 { f.cw = 10.0 / w; f.left = pixelize(left, size.0) }
         if ch * h <= 16.0001 { f.ch = 16.0 / h; f.top = pixelize(top, size.1) }
         f.width = ((1.0 - left) / f.cw) as i32;
         f
     }
     pub fn color(mut self, c: [f32; 3], a: f32) -> Field { self.base = c; self.col = c; self.alpha = a; self }
+    /// With a plugin's font each letter takes its own width; else nothing changes.
+    pub fn own(mut self, size: (i32, i32)) -> Field {
+        if proportional_on() { self.pen = Some(0.0); let w = self.width as f32 * self.cw; self.cw = self.ch * 0.5 * size.1 as f32 / size.0 as f32; self.width = (w / self.cw) as i32 }
+        self
+    }
     pub fn bottom(&self) -> f32 { self.top - self.line as f32 * self.ch }
 }
 
@@ -125,6 +130,7 @@ impl Renderer {
         let c = if (k as u32) < 256 { k as u8 } else { b'?' };
         let (mut l, t) = (f.left + f.x as f32 * f.cw, f.top - f.line as f32 * f.ch);
         f.x += 1;
+        if f.row != f.line { f.row = f.line; if f.pen.is_some() { f.pen = Some((f.x - 1) as f32 * 0.5) } }
         if let Some(p) = &mut f.pen { let (a, w) = advance(c); l = f.left + (*p - a) * f.cw; *p += w }
         if c == 32 { return }
         if self.ink { let q = crate::arena::ink(f.col); return self.glyph(c, l, t, f.cw, f.ch, f.small && f.pen.is_none(), [q[0], q[1], q[2], f.alpha]) }

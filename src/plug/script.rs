@@ -24,21 +24,22 @@ pub enum Row { Text(String), Button(String, i32), Page(String, String), Toggle(S
 /// What a script asks of the client; done once its call is over.
 pub enum Ask { Log(String), Web { post: Option<String>, host: String, path: String, token: String, call: i32 }, Open(String), Join(String), Refresh, Play(String, f64) }
 #[derive(Clone, Default)]
-pub struct Me { pub name: String, pub alive: bool, pub score: i32, pub ping: f64, pub speed: f64, pub rubber: f64, pub brakes: f64 }
+pub struct Me { pub name: String, pub alive: bool, pub score: i32, pub ping: f64, pub speed: f64, pub rubber: f64, pub rubber_max: f64, pub brakes: f64 }
 #[derive(Clone, Default)]
-pub struct Player { pub name: String, pub team: String, pub color: [f32; 3], pub score: i32, pub alive: bool, pub own: bool }
+pub struct Player { pub name: String, pub team: String, pub color: [f32; 3], pub score: i32, pub alive: bool, pub own: bool, pub ping: f64 }
 #[derive(Clone, Default)]
 pub struct Cycle { pub name: String, pub own: bool, pub alive: bool, pub x: f64, pub y: f64, pub dx: f64, pub dy: f64, pub speed: f64 }
 /// What scripts can see of the game, taken once a frame.
 #[derive(Clone, Default)]
-pub struct Snap { pub time: Option<f64>, pub me: Option<Me>, pub players: Vec<Player>, pub fps: u32, pub address: Option<String>, pub ticket: String, pub cycles: Option<Vec<Cycle>>, pub width: f32, pub running: Vec<String> }
+pub struct Snap { pub time: Option<f64>, pub me: Option<Me>, pub players: Vec<Player>, pub fps: u32, pub address: Option<String>, pub ticket: String, pub cycles: Option<Vec<Cycle>>, pub width: f32, pub running: Vec<String>, pub fastest: (f64, String), pub shows: Vec<&'static str>, pub scores: bool }
 #[derive(Default)]
-pub struct Host { pub info: Info, pub files: Rc<Files>, pub at: At, pub snap: Rc<Snap>, pub settings: BTreeMap<String, Json>, pub changed: bool, pub draw: Vec<Draw>, pub rows: Vec<Row>, pub asks: Vec<Ask>, answer: Vec<u8> }
+pub struct Host { pub info: Info, pub files: Rc<Files>, pub at: At, pub snap: Rc<Snap>, pub settings: BTreeMap<String, Json>, pub changed: bool, pub draw: Vec<Draw>, pub rows: Vec<Row>, pub asks: Vec<Ask>, pub replaces: std::collections::BTreeSet<String>, answer: Vec<u8> }
 
 #[derive(Clone, Copy, PartialEq)]
 #[repr(i32)]
-enum F { Log, Has, Encode, Decode, Width, Height, Text, TextWidth, Rect, Line, Image, Time, Me, Players, Fps, Get, Set, MText, MButton, MPage, MToggle, MNumber, MChoice, MInput, MKey, Refresh, Play, WGet, WPost, WOpen, Address, Ticket, Join, Cycles }
-const API_LIST: [(&str, &str, F, &str); 34] = [
+enum F { Log, Has, Encode, Decode, Width, Height, Text, TextWidth, Rect, Line, Image, Time, Me, Players, Fps, Get, Set, MText, MButton, MPage, MToggle, MNumber, MChoice, MInput, MKey, Refresh, Play, WGet, WPost, WOpen, Address, Ticket, Join, Cycles, Replace, Fastest, Shows, Scores, Clock }
+const API_LIST: [(&str, &str, F, &str); 39] = [
+    ("draw", "replace", F::Replace, "hud"), ("game", "fastest", F::Fastest, "game"), ("game", "shows", F::Shows, "game"), ("game", "scores", F::Scores, "game"), ("game", "clock", F::Clock, "game"),
     ("", "log", F::Log, ""), ("plugin", "has", F::Has, ""), ("json", "encode", F::Encode, ""), ("json", "decode", F::Decode, ""),
     ("draw", "width", F::Width, "hud"), ("draw", "height", F::Height, "hud"), ("draw", "text", F::Text, "hud"), ("draw", "text_width", F::TextWidth, "hud"), ("draw", "rect", F::Rect, "hud"), ("draw", "line", F::Line, "hud"), ("draw", "image", F::Image, "hud"),
     ("game", "time", F::Time, "game"), ("game", "me", F::Me, "game"), ("game", "players", F::Players, "game"), ("game", "fps", F::Fps, "game"),
@@ -164,9 +165,14 @@ impl Host {
             F::Time => { if let Some(t) = snap.time { o.num(t); } }
             F::Me => if let Some(m) = &snap.me {
                 o.op(b'{').field("name", |o| o.str(&m.name)).field("alive", |o| o.bool(m.alive)).field("score", |o| o.num(m.score as f64)).field("ping", |o| o.num(m.ping));
-                if m.alive { for (k, v) in [("speed", m.speed), ("rubber", m.rubber), ("brakes", m.brakes)] { o.field(k, |o| o.num(v)); } }
+                if m.alive { for (k, v) in [("speed", m.speed), ("rubber", m.rubber), ("rubber_max", m.rubber_max), ("brakes", m.brakes)] { o.field(k, |o| o.num(v)); } }
             },
-            F::Players => { o.op(b'{'); for p in &snap.players { o.op(b'{').field("name", |o| o.str(&p.name)).field("team", |o| o.str(&p.team)).field("score", |o| o.num(p.score as f64)).field("alive", |o| o.bool(p.alive)).field("own", |o| o.bool(p.own)).field("colour", |o| o.str(&crate::text::hex(p.color).replace("0x", "#"))).op(b'+'); } }
+            F::Players => { o.op(b'{'); for p in &snap.players { o.op(b'{').field("name", |o| o.str(&p.name)).field("team", |o| o.str(&p.team)).field("score", |o| o.num(p.score as f64)).field("alive", |o| o.bool(p.alive)).field("own", |o| o.bool(p.own)).field("ping", |o| o.num(p.ping)).field("colour", |o| o.str(&crate::text::hex(p.color).replace("0x", "#"))).op(b'+'); } }
+            F::Replace => { let s = a.line(0, 20)?; if s != "hud" && s != "scores" { return Err("only \"hud\" and \"scores\" can be replaced".into()) } if a.kind(1) == 1 && a.0[1].n == 0.0 { self.replaces.remove(&s); } else { self.replaces.insert(s); } }
+            F::Fastest => if snap.fastest.0 > 0.0 { o.op(b'{').field("name", |o| o.str(&snap.fastest.1)).field("speed", |o| o.num(snap.fastest.0)); }
+            F::Shows => { let s = a.line(0, 20)?.to_uppercase(); o.bool(snap.shows.contains(&&*s)); }
+            F::Scores => { o.bool(snap.scores); }
+            F::Clock => { let (h, m) = crate::win::clock(); o.op(b'{').field("hour", |o| o.num(h as f64)).field("minute", |o| o.num(m as f64)); }
             F::Fps => { o.num(snap.fps as f64); }
             F::Get => { let k = a.key(0)?; if let Some(v) = self.settings.get(&k) { o.json(v); } else if a.kind(1) != 0 { o.json(&a.value(1)?); } }
             F::Set => { let k = a.key(0)?; if a.kind(1) == 0 { self.changed |= self.settings.remove(&k).is_some() } else { self.keep(&k, a.value(1)?)? } }

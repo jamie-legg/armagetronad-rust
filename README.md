@@ -28,7 +28,7 @@ that file once you store one. Passwords stored by another client are not taken o
 - `maps/`: `.aamap.xml` files in their usual folders. Maps from servers are kept here too.
 - `screenshots/`: made by the screenshot key.
 
-- `plugins/`: plugins, one file or folder each. [PLUGINS.md](PLUGINS.md) says how to make them; `samples/` has three. With none on, the game is as it was.
+- `plugins/`: plugins, one file or folder each. [PLUGINS.md](PLUGINS.md) says how to make them; `samples/` has three. Two come with the game, both off: `modern-ui` and `rclva`, a preview. With none on, the game is as it was.
 
 ## Not in it
 Left out on purpose: split screen with players 2 to 4, and hosting a game for others. Playing alone against computer players stays.

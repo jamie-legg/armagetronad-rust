@@ -71,7 +71,7 @@ impl Console {
         self.height = height;
         let to = (self.top + max + 1).min(self.lines.len());
         if self.top >= to { self.bottom = 1.0; return }
-        let mk = |r: &Renderer| { let mut f = Field::new(r.size, pixelize(-0.95, r.size.0), pixelize(0.99, r.size.1), cw, ch); f.width = (1.9 / f.cw) as i32; f.indent = cfg.i("CONSOLE_INDENT").max(0); f };
+        let mk = |r: &Renderer| { let mut f = Field::new(r.size, pixelize(-0.95, r.size.0), pixelize(0.99, r.size.1), cw, ch); f.width = (1.9 / f.cw) as i32; f.indent = cfg.i("CONSOLE_INDENT").max(0); f.own(r.size) };
         // written once unseen to learn how tall the dark band has to be
         let mark = r.mark();
         let write = |r: &mut Renderer| {
@@ -89,7 +89,7 @@ impl Console {
     }
 }
 
-pub struct Hud<'a> { pub menu: bool, pub look: &'a Look<'a>, pub rows: &'a [Row], pub fps: u32, pub zones: &'a [Zone], pub typing: bool, pub fastest: &'a mut (f64, String) }
+pub struct Hud<'a> { pub menu: bool, pub look: &'a Look<'a>, pub rows: &'a [Row], pub fps: u32, pub zones: &'a [Zone], pub typing: bool, pub taken: bool, pub fastest: &'a mut (f64, String) }
 
 impl Renderer {
     /// The gauges live in a part of the picture with a shape of its own; this is its width and height.
@@ -119,8 +119,8 @@ impl Renderer {
         let (k, cfg) = (h.look, h.look.cfg);
         let at = |n: &str| (cfg.f(&format!("{n}_LOCX")), cfg.f(&format!("{n}_LOCY")), cfg.f(&format!("{n}_SIZE")));
         let m = aspect_w(self.size) as f64;
-        if cfg.b("SHOW_FPS") && !h.menu { let mut f = Field::new(self.size, (0.9 - 0.2 * m) as f32, 0.85, (0.0225 * m) as f32, 0.045); self.write(&mut f, &format!("0xffffffFPS: {}", h.fps), Codes::Use) }
-        if cfg.b("SHOW_TIME") && !h.menu {
+        if cfg.b("SHOW_FPS") && !h.menu && !h.taken { let mut f = Field::new(self.size, (0.9 - 0.2 * m) as f32, 0.85, (0.0225 * m) as f32, 0.045); self.write(&mut f, &format!("0xffffffFPS: {}", h.fps), Codes::Use) }
+        if cfg.b("SHOW_TIME") && !h.menu && !h.taken {
             let (hh, mm) = crate::win::clock();
             let s = if cfg.b("SHOW_TIME_24") { format!("0xffffff{hh}:{mm:02}  ") } else { format!("0xffffff{}:{mm:02} {}", if hh > 12 { hh - 12 } else if hh == 0 { 12 } else { hh }, if hh > 12 { "PM" } else { "AM" }) };
             let mut f = Field::new(self.size, (0.9 - 0.2 * m) as f32, 0.9, (0.0225 * m) as f32, 0.045);
@@ -128,7 +128,7 @@ impl Renderer {
         }
         if cfg.b("SHOW_HUD") && !h.menu {
             for c in &k.w.cyc { if c.alive && c.speed() > h.fastest.0 { *h.fastest = (c.speed(), plain(&c.name)) } }
-            if let Some(c) = k.me.and_then(|m| k.w.cyc.get(m)).filter(|_| !h.typing && k.now > -2.0) {
+            if let Some(c) = k.me.and_then(|m| k.w.cyc.get(m)).filter(|_| !h.typing && !h.taken && k.now > -2.0) {
                 const BLUE: C4 = [0.5, 0.5, 1.0, 1.0];
                 let mix = |on: &str, v: f64| if cfg.b(on) { [v as f32, 1.0 - v as f32, 0.0, 1.0] } else { BLUE };
                 if cfg.b("SHOW_SPEED") { self.gauge(c.speed(), k.w.set.max_speed(), at("SPEED_GAUGE"), "Speed", BLUE) }
@@ -152,12 +152,13 @@ impl Renderer {
                 if cfg.b("SHOW_PING") { mid(self, "PING", format!("Ping: {} ms", (ping * 1000.0) as i32), "0xfefefe") }
             }
         }
-        if cfg.i("HUD_MAP") & 1 != 0 && !k.w.set.no_map { self.map(k, h.zones) }
+        if cfg.i("HUD_MAP") & 1 != 0 && !k.w.set.no_map { self.map(k, h.zones, h.taken) }
     }
-    fn map(&mut self, k: &Look, zones: &[Zone]) {
+    fn map(&mut self, k: &Look, zones: &[Zone], up: bool) {
         let (sw, sh) = (self.size.0 as f64, self.size.1 as f64);
         let size = k.cfg.f("HUD_MAP_SIZE");
-        let (x0, y0, w, h) = (1.0 - size, -1.0, size, size * sw / sh);
+        // a plugin's own display has the bottom edge
+        let (x0, y0, w, h) = (1.0 - size, if up { -0.66 } else { -1.0 }, size, size * sw / sh);
         let (lo, hi) = (k.w.lo - v2(10.0, 10.0), k.w.hi + v2(10.0, 10.0));
         let (mw, mh) = (hi.x - lo.x, hi.y - lo.y);
         if !(mw > 0.0 && mh > 0.0) { return }

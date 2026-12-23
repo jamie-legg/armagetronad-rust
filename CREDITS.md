@@ -20,6 +20,10 @@ These files are taken over byte for byte, under the same licence:
 | `src/tex/*` | `textures/` |
 | `src/snd/*` | `sound/` |
 
+## Plugins that come with it
+`plugins/modern-ui`: [its credits](plugins/modern-ui/CREDITS.txt). Its font is Manrope, SIL Open Font License 1.1 ([OFL.txt](plugins/modern-ui/OFL.txt)).
+Its sounds are made by `tools/sounds.py`.
+
 ## Lua 5.4.9
 `src/lua`, Copyright (C) 1994-2026 Lua.org, PUC-Rio, MIT licence; the text is at the end of [src/lua/lua.h](src/lua/lua.h).
 [src/lua/README.txt](src/lua/README.txt) lists what was left out and changed. `shim.c` is part of this client.

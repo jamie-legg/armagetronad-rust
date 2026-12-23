@@ -4,8 +4,8 @@ use crate::{arena, audio, binds, cfg::{self, Cfg}, menu, render::Renderer};
 use std::collections::BTreeSet;
 
 pub const PICTURES: [&str; 13] = ["font", "font_extra", "font_s", "floor", "floor_a", "floor_b", "rim_wall", "dir_wall", "sky", "shadow", "title", "cycle_body", "cycle_wheel"];
-pub const SOUNDS: [&str; 4] = ["engine", "turn", "spark", "explosion"];
-const DO: [&str; 18] = ["start", "reset", "leave", "quit", "internet", "lan", "save", "load", "defaults", "apply", "about", "team", "spectate", "auth", "vote", "mute", "kick", "plugins"];
+pub const SOUNDS: [&str; 6] = ["engine", "turn", "spark", "explosion", "menu_move", "menu_choose"];
+const DO: [&str; 19] = ["back", "start", "reset", "leave", "quit", "internet", "lan", "save", "load", "defaults", "apply", "about", "team", "spectate", "auth", "vote", "mute", "kick", "plugins"];
 
 fn number(s: &str) -> Option<f64> { s.parse().ok().filter(|x: &f64| x.is_finite() && x.abs() < 1e6) }
 /// Settings a preset may change: how the game looks and sounds, nothing about the player, their net or their window.
@@ -62,8 +62,8 @@ fn menus(b: &[u8]) -> Result<String, String> {
         let set = |k: &str| known.has(k);
         let ok = !w.is_empty() && w.iter().all(|x| !x.is_empty()) && (w[0] == "=" || inside) && match (w[0], w.len()) {
             ("=", 3) => id(w[1]) && !w[1].starts_with("plug"), ("=", 4) => id(w[1]) && !w[1].starts_with("plug") && number(w[3]).is_some_and(|x| x.abs() <= 1.0),
-            (">", 3) => id(w[1]),
-            ("!", 4) => DO.contains(&w[1]) || w[1].strip_prefix("plug:").is_some_and(|p| { let (a, b) = p.split_once(':').unwrap_or((p, "")); id_ok(a) && (b.is_empty() || key_ok(b)) }),
+            (">", 3) => id(w[1]), ("gap", 1) => true,
+            ("!", 4) => DO.contains(&w[1]) || w[1].strip_prefix("looks:").is_some_and(id_ok) || w[1].strip_prefix("plug:").is_some_and(|p| { let (a, b) = p.split_once(':').unwrap_or((p, "")); id_ok(a) && (b.is_empty() || key_ok(b)) }),
             ("t", 4) => set(w[1]), ("c", 4) => w[1].starts_with("COLOR_") && set(w[1]), ("w", 4) => w[1] == "WINDOW_SIZE",
             ("x" | "C", 5) => set(w[1]) && w[2].parse::<usize>().is_ok_and(|n| (1..=1000).contains(&n)),
             ("i" | "r", 7) => set(w[1]) && matches!((number(w[2]), number(w[3]), number(w[4])), (Some(a), Some(b), Some(s)) if a < b && s > 0.0),
@@ -101,8 +101,7 @@ pub struct Look { from: std::collections::BTreeMap<String, String>, style: Style
 /// Later plugins win over earlier ones, and a preset over the rest of its plugin.
 pub fn apply(l: &mut Look, all: &[&Plugin], cfg: &Cfg, r: &mut Renderer) {
     let find = |name: &str| all.iter().rev().find_map(|p| {
-        let s = format!("presets/{}/{name}", p.preset(cfg));
-        [s, name.to_string()].into_iter().find_map(|n| p.files.get(&n).map(|b| (format!("{} {} {n}", p.host.info.id, p.sha), b)))
+        p.chosen(cfg).into_iter().rev().map(|c| format!("presets/{c}/{name}")).chain([name.to_string()]).find_map(|n| p.files.get(&n).map(|b| (format!("{} {} {n}", p.host.info.id, p.sha), b)))
     });
     let mut now = std::collections::BTreeMap::new();
     for (i, n) in PICTURES.iter().enumerate() {
@@ -132,7 +131,7 @@ pub fn apply(l: &mut Look, all: &[&Plugin], cfg: &Cfg, r: &mut Renderer) {
     for p in all {
         if let Some(b) = p.files.get("language.txt") { words.extend(language(b).unwrap_or_default()) }
         if let Some(b) = p.files.get("menus.txt") { table += &menus(b).unwrap_or_default() }
-        for n in ["style.json".to_string(), format!("presets/{}/style.json", p.preset(cfg))] { if let Some(s) = p.files.get(&n).and_then(|b| super::pack::style(b).ok()) { for (k, c) in s.colors { style.colors.retain(|x| x.0 != k); style.colors.push((k, c)) } style.mouse = s.mouse.or(style.mouse); style.left = s.left.or(style.left); style.proportional = s.proportional.or(style.proportional); style.rows = s.rows.or(style.rows); } }
+        for n in std::iter::once("style.json".to_string()).chain(p.chosen(cfg).into_iter().map(|c| format!("presets/{c}/style.json"))) { if let Some(s) = p.files.get(&n).and_then(|b| super::pack::style(b).ok()) { for (k, c) in s.colors { style.colors.retain(|x| x.0 != k); style.colors.push((k, c)) } style.mouse = s.mouse.or(style.mouse); style.left = s.left.or(style.left); style.proportional = s.proportional.or(style.proportional); style.rows = s.rows.or(style.rows); style.lower = s.lower.or(style.lower); style.sliders = s.sliders.or(style.sliders); style.heading = s.heading.or(style.heading); style.edge = s.edge.or(style.edge); } }
     }
     // the letters' widths come from the pictures of the font that counts now
     crate::text::proportional(if style.proportional == Some(true) { r.fonts([0, 1].map(|i| find(&format!("textures/{}.png", PICTURES[i])).and_then(|f| png(f.1).ok()))) } else { None });
@@ -160,7 +159,8 @@ pub fn undo(file: &std::path::Path, cfg: &mut Cfg) {
 }
 pub fn choose(p: &Plugin, name: &str, file: &std::path::Path, cfg: &mut Cfg) {
     undo(file, cfg);
-    let Some((set, keys)) = p.files.get(&format!("presets/{name}/settings.cfg")).and_then(|b| preset(b, p.host.info.may("config")).ok()) else { return };
+    let (mut set, mut keys) = (vec![], vec![]);
+    for n in name.split('|') { if let Some((s, k)) = p.files.get(&format!("presets/{n}/settings.cfg")).and_then(|b| preset(b, p.host.info.may("config")).ok()) { set.extend(s); keys.extend(k) } }
     let mut o = String::new();
     for (k, v) in set { let old = cfg.s(&k).to_string(); if old != v && !old.contains('\t') { cfg.set(&k, &v); o += &format!("{k}\t{}\t{}\n", cfg::write(&old), cfg::write(&v)) } }
     if !keys.is_empty() {
@@ -193,6 +193,8 @@ mod tests {
         let before = c.binds.clone();
         choose(&p, "a", &f, &mut c);
         assert_eq!((c.i("START_FOV_1"), c.i("SPARKS"), c.binds.iter().filter(|b| b.1 == "CYCLE_TURN_LEFT").count()), (110, 0, 1));
+        // one of each group at a time
+        choose(&p, "a|b", &f, &mut c); assert_eq!((c.i("START_FOV_1"), c.i("SPARKS")), (70, 0)); choose(&p, "a", &f, &mut c);
         c.set("SPARKS", "1"); c.set("SPARKS", "0");
         choose(&p, "b", &f, &mut c);
         assert_eq!((c.i("START_FOV_1"), c.i("SPARKS"), &c.binds), (70, 1, &before));

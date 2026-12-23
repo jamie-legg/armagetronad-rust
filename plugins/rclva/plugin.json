@@ -1,0 +1,11 @@
+{
+  "id": "rclva",
+  "name": "RCLVA",
+  "version": "0.1.0",
+  "api": 2,
+  "author": "RCL (draft)",
+  "licence": "GPL-2.0-or-later",
+  "summary": "Verified access to private tournament servers, with your league sign-in",
+  "permissions": ["menu", "settings", "web", "server"],
+  "hosts": ["retrocyclesleague.com"]
+}

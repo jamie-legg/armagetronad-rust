@@ -1,0 +1,147 @@
+# Modern UI
+mui_resume	resume
+mui_resume_help	return to the current match.
+mui_play	play
+mui_play_help	choose online or practice.
+mui_settings	settings
+mui_settings_help	change player, display and audio settings.
+mui_team_help	join a team or spectate.
+mui_match	match actions
+mui_match_help	open voting and player moderation.
+mui_restart	restart match
+mui_restart_help	start a new practice match.
+mui_help	how to play
+mui_help_help	read the rules and default controls.
+mui_leave	leave match
+mui_leave_help	return to the opening menu.
+mui_quit	quit
+mui_quit_help	close retrocycles.
+mui_online	online
+mui_online_help	find a community server.
+mui_practice	practice
+mui_practice_help	practice with computer opponents.
+mui_back	back
+mui_back_help	return to the previous menu.
+mui_login	log in
+mui_login_help	log in to the current server.
+mui_player	player & controls
+mui_player_help	name, colour and driving controls.
+mui_visuals	visuals
+mui_visuals_help	display, camera and graphics.
+mui_more	more
+mui_more_help	everything else the original has.
+mui_name	name
+mui_name_help	your name in matches and chat.
+mui_colours	colours
+mui_colours_help	change your bike colour.
+mui_binds	binds
+mui_binds_help	change your keyboard and mouse controls.
+mui_predict	predict objects
+mui_predict_help	predict cycle movement in network play.
+mui_account	team & account
+mui_account_help	team name, spectating and league login.
+mui_red	red
+mui_red_help	set the red component of your bike colour.
+mui_green	green
+mui_green_help	set the green component of your bike colour.
+mui_blue	blue
+mui_blue_help	set the blue component of your bike colour.
+mui_display	display
+mui_display_help	resolution, window mode and frame rate.
+mui_camera	camera setup
+mui_camera_help	camera views, values, axes indicator and hud settings.
+mui_graphics	graphics
+mui_graphics_help	wall, floor and bike appearance.
+mui_looks	arena & camera presets
+mui_looks_help	a camera by a known player, or a pale or night arena.
+mui_full	fullscreen
+mui_full_help	windowed or fullscreen.
+mui_size	resolution
+mui_size_help	output size in pixels.
+mui_sync	v-sync
+mui_sync_help	synchronise frames with the display.
+mui_fps	frame rate limit
+mui_fps_help	maximum frames per second.
+mui_apply	apply display changes
+mui_apply_help	save resolution, window mode and v-sync.
+mui_rise	height
+mui_rise_help	base height of the custom camera above the bike.
+mui_dist	distance
+mui_dist_help	base distance of the custom camera behind the bike.
+mui_pitch	angle
+mui_pitch_help	tilt of the custom camera. negative values look down.
+mui_turn	turn speed
+mui_turn_help	how fast the custom camera follows a turn.
+mui_fov	field of view
+mui_fov_help	change how much of the arena fits on screen.
+mui_axes	axes indicator
+mui_axes_help	show the arena direction indicator.
+mui_views	camera views
+mui_views_help	which cameras you switch through, and the first one.
+mui_hud	hud settings
+mui_hud_help	meters, match counters, connection and clock.
+mui_showhud	show hud
+mui_showhud_help	show or hide all of it; individual choices are kept.
+mui_speed	speed
+mui_speed_help	show your speed.
+mui_brake	brake
+mui_brake_help	show the brake reservoir.
+mui_rubber	rubber
+mui_rubber_help	show remaining rubber.
+mui_meters	meters & hints
+mui_meters_help	size, exact values, the original gauges, menu hint.
+mui_score	score / kills / deaths
+mui_score_help	show your match totals.
+mui_fastest	highest speed
+mui_fastest_help	show the fastest rider and speed this round.
+mui_alive	friends / enemies
+mui_alive_help	show the remaining riders on each side.
+mui_showfps	frame rate
+mui_showfps_help	show rendered frames per second.
+mui_ping	ping
+mui_ping_help	show your ping in milliseconds.
+mui_time	clock
+mui_time_help	show your local time in the top-right corner.
+mui_time24	24 hour clock
+mui_time24_help	display the clock in 12 or 24 hour format.
+mui_floor	floor style
+mui_floor_help	clear black floor or the original textured grid.
+mui_bike	bike finish
+mui_bike_help	solid colour or the original bike texture.
+mui_clear_text	clear
+mui_clear_help	
+mui_textured_text	textured
+mui_textured_help	
+mui_sharp_text	textured, sharp
+mui_sharp_help	
+mui_lines_text	lines
+mui_lines_help	
+mui_solid_text	solid
+mui_solid_help	
+mui_smooth_text	textured, smooth
+mui_smooth_help	
+mui_nolimit_text	unlimited
+mui_nolimit_help	
+mui_60_text	60 fps
+mui_60_help	
+mui_120_text	120 fps
+mui_120_help	
+mui_144_text	144 fps
+mui_144_help	
+mui_165_text	165 fps
+mui_165_help	
+mui_240_text	240 fps
+mui_240_help	
+mui_360_text	360 fps
+mui_360_help	
+main_menu_text	retrocycles
+ingame_menu_text	menu
+team_menu_title	team menu
+menuitem_exit_text	back
+player_police_text	player moderation
+voting_menu_text	voting
+network_menu_text	more ways to connect
+game_settings_menu_text	practice settings
+sound_menu_text	sound
+mui_map	map
+mui_map_help	show the small map of the arena.

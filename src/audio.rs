@@ -19,7 +19,9 @@ fn rate(k: Kind) -> f64 { if k == Kind::Engine { 22050.0 } else { 11025.0 } }
 
 /// Plugins' sounds: in place of the engine, the turn, the spark and the explosion, and those they play themselves.
 type Sound = (Vec<f32>, f64);
-static SKIN: Mutex<[Option<Sound>; 4]> = Mutex::new([None, None, None, None]);
+static SKIN: Mutex<[Option<Sound>; 6]> = Mutex::new([None, None, None, None, None, None]);
+/// A plugin's sound for moving in a menu (0) and for choosing (1). The original has none.
+pub fn menu(i: usize) { let s = SKIN.lock().ok().and_then(|k| k[4 + i].clone()); if let Some(s) = s { play(s, 1.0) } }
 struct Extra { s: std::sync::Arc<Sound>, at: f64, loud: f32 }
 static EXTRA: Mutex<Vec<Extra>> = Mutex::new(vec![]);
 pub fn skin(i: usize, s: Option<Sound>) { if let Ok(mut k) = SKIN.lock() { k[i] = s.filter(|s| !s.0.is_empty()) } }

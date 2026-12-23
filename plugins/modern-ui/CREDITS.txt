@@ -1,0 +1,7 @@
+Modern UI, draft
+
+Order and wording of the menus, layout of the in-game display and the scoreboard: after a GPL-2.0 client made for the league, with its maker's permission. Written again for the plugin format.
+Font: Manrope, copyright 2018 The Manrope Project Authors, SIL Open Font License 1.1 (OFL.txt).
+Sounds: made by a script from sine waves and noise. No recording is used.
+Pale and night arena, arrow bike: RCL's first client, GPL-2.0.
+Camera presets: from the league's resources page.

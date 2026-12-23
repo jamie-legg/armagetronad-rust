@@ -270,13 +270,16 @@ pub fn info(f: &Files, id: &str) -> R<Info> {
     Ok(o)
 }
 #[derive(Clone, Default, PartialEq, Debug)]
-pub struct Style { pub colors: Vec<(String, [f32; 3])>, pub mouse: Option<bool>, pub left: Option<bool>, pub proportional: Option<bool>, pub rows: Option<f32> }
-pub const COLORS: [&str; 7] = ["title", "text", "selected", "help", "arrows", "panel", "bar"];
+pub struct Style { pub colors: Vec<(String, [f32; 3])>, pub mouse: Option<bool>, pub left: Option<bool>, pub proportional: Option<bool>, pub rows: Option<f32>, pub lower: Option<bool>, pub sliders: Option<bool>, pub heading: Option<f32>, pub edge: Option<f32> }
+pub const COLORS: [&str; 8] = ["mark", "title", "text", "selected", "help", "arrows", "panel", "bar"];
 pub fn color(s: &str) -> Option<[f32; 3]> { let h = s.strip_prefix('#').filter(|h| h.len() == 6 && h.bytes().all(|c| c.is_ascii_hexdigit()))?; let n = u32::from_str_radix(h, 16).ok()?; Some([16, 8, 0].map(|k| (n >> k & 255) as f32 / 255.0)) }
 pub fn style(b: &[u8]) -> R<Style> {
     let Some(Json::Obj(v)) = Json::parse(b) else { return Err("cannot be read".into()) };
     let mut o = Style::default();
-    for (k, v) in v { match v { Json::Bool(m) if k == "mouse" => o.mouse = Some(m), Json::Bool(m) if k == "left" => o.left = Some(m), Json::Bool(m) if k == "proportional" => o.proportional = Some(m), Json::Num(n) if k == "rows" => { if !(0.4..=1.5).contains(&n) { return Err("rows is a number from 0.4 to 1.5".into()) } o.rows = Some(n as f32) } Json::Str(s) if COLORS.contains(&&*k) => o.colors.push((k, color(&s).ok_or("a colour is \"#RRGGBB\"")?)), _ => return Err(format!("there is no {}", plain(&k, 40))) } }
+    for (k, v) in v { match v { Json::Bool(m) if k == "mouse" => o.mouse = Some(m), Json::Bool(m) if k == "left" => o.left = Some(m), Json::Bool(m) if k == "proportional" => o.proportional = Some(m), Json::Bool(m) if k == "lower" => o.lower = Some(m), Json::Bool(m) if k == "sliders" => o.sliders = Some(m),
+        Json::Num(n) if k == "heading" => { if !(1.0..=4.0).contains(&n) { return Err("heading is a number from 1 to 4".into()) } o.heading = Some(n as f32) }
+        Json::Num(n) if k == "edge" => { if !(0.02..=0.4).contains(&n) { return Err("edge is a number from 0.02 to 0.4".into()) } o.edge = Some(n as f32) }
+        Json::Num(n) if k == "rows" => { if !(0.4..=1.5).contains(&n) { return Err("rows is a number from 0.4 to 1.5".into()) } o.rows = Some(n as f32) } Json::Str(s) if COLORS.contains(&&*k) => o.colors.push((k, color(&s).ok_or("a colour is \"#RRGGBB\"")?)), _ => return Err(format!("there is no {}", plain(&k, 40))) } }
     Ok(o)
 }
 /// `name<tab or space>text` lines, the names being those of the game's lang.txt. Data only: a line cannot name another file.

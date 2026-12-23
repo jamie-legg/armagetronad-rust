@@ -1,0 +1,16 @@
+{
+  "title": "#E0E8F7",
+  "text": "#C4CBD6",
+  "selected": "#FFFFFF",
+  "help": "#8C97A8",
+  "arrows": "#66808F",
+  "mark": "#E3FF38",
+  "mouse": true,
+  "left": true,
+  "proportional": true,
+  "lower": true,
+  "sliders": true,
+  "rows": 0.7,
+  "heading": 2.6,
+  "edge": 0.22
+}

@@ -45,7 +45,7 @@ Frames a second are being measured again: the first figures were unfair, because
 
 | | This client | Original |
 |---|---|---|
-| Program | 2.3 MB in one file | 4.6 MB, about 24 MB with its folders (Experimental) |
+| Program with its files | 2.3 MB in one file | 7.8 MB (the official release 0.2.9.1.0) |
 | Start to menu | 0.40 s | 0.46 s |
 | Start a local game, 1 opponent / 15 | 3 / 12 ms | 20 / 24 ms |
 | Key to finished picture, 1 opponent / 15 | 0.32 / 0.55 ms | 0.54 / 0.66 ms |

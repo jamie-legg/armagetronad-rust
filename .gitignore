@@ -2,6 +2,7 @@ target/
 dist/
 user.cfg
 settings.cfg
+!plugins/*/presets/*/settings.cfg
 maps/
 screenshots/
 *.zip

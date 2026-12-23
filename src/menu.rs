@@ -31,6 +31,10 @@ pub enum Kind {
     Sub(String), Do(String), Exit, Note,
     Toggle(String), Pick(String, Vec<(String, String, String)>), Num(String, f64, f64, f64), Color(String), Text(String, usize, bool), Key(String),
 }
+impl Kind {
+    /// What a row is about, whatever its place.
+    pub fn name(&self) -> &str { match self { Kind::Sub(k) | Kind::Do(k) | Kind::Toggle(k) | Kind::Pick(k, _) | Kind::Num(k, ..) | Kind::Color(k) | Kind::Text(k, ..) | Kind::Key(k) => k, Kind::Exit => "exit", Kind::Note => "" } }
+}
 pub struct Item { pub kind: Kind, pub text: String, pub help: String, pub gap: bool }
 pub struct Menu { pub id: String, pub title: String, pub items: Vec<Item>, pub sel: usize, pub off: f32, pub cur: usize, pub center: f32, pub below: f32, home: bool }
 /// A page of text that any key closes.

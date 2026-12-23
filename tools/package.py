@@ -112,7 +112,7 @@ def main():
     user = re.escape(Path.home().name).encode()
     bad = re.compile(rb"(?i)" + user + rb"|[a-z]:[\\/]+users[\\/]|BEGIN [A-Z ]*PRIVATE KEY|PASSWORD 1 \d")
     for n, b in put.items():
-        if re.search(r"(^|/)(user|settings)\.cfg$|\.pem$|servers\.txt$", n):
+        if re.search(r"(^|/)(user|settings)\.cfg$|\.pem$|servers\.txt$", n) and not n.startswith("source/plugins/"):
             sys.exit(f"private file in the package: {n}")
         m = bad.search(b)
         if m and n != "source/src/login.rs" and n != "source/tools/package.py":

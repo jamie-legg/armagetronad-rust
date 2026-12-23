@@ -135,7 +135,7 @@ impl App {
             let id = self.ui.stack[i].id.clone();
             let m = if id.starts_with("plug") { if id.starts_with("plugin:") && i + 1 < self.ui.stack.len() { continue } self.plug_menu(&id) } else if laid(&id) { Some(Menu::build(&id, &self.cfg, self.ui.game, self.ui.net)) } else { None };
             let old = &mut self.ui.stack[i];
-            if let Some(mut m) = m { m.sel = old.sel.min(m.items.len() - 1); m.off = old.off; m.cur = old.cur; if matches!(m.items[m.sel].kind, Kind::Note) { m.sel = first(&m) } *old = m }
+            if let Some(mut m) = m { let n = old.items.get(old.sel).map_or("", |i| i.kind.name()); m.sel = m.items.iter().position(|i| !n.is_empty() && i.kind.name() == n).unwrap_or(if m.items.len() == old.items.len() { old.sel } else { first(&m) }); m.off = old.off; m.cur = old.cur; if matches!(m.items[m.sel].kind, Kind::Note) { m.sel = first(&m) } *old = m }
         }
     }
     fn plug_menu(&mut self, id: &str) -> Option<Menu> {

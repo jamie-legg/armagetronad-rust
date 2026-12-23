@@ -115,7 +115,7 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
         let px = a.draw(&mut r, ww, hh, done || grab, dt);
         if grab && !done { a.keep(ww, hh, &px) }
         if let (Some(t), Some(Game::N(c))) = (&mut trace, &a.game) { if a.clock > traced + 0.005 { traced = a.clock; c.trace(t) } }
-        if let Some(b) = &mut b { r.wait(); let ms = r.worked(&mut b.query); if b.frame(a.turns(), &w, ms) { break } }
+        if let Some(b) = &mut b { if a.cfg.i("SWAP_MODE") != 1 { r.wait() } if b.frame(a.turns(), &w) { break } }
         if done {
             write_bmp(&shot.unwrap().0, ww, hh, &px).map_err(|e| e.to_string())?;
             println!("{frames} frames in {:.2}s, {:.0} per second", start.elapsed().as_secs_f32(), frames as f32 / start.elapsed().as_secs_f32());
@@ -137,27 +137,25 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
     Ok(())
 }
 /// `--bench file`: times on the clock on the wall, to compare with other clients measured the same way.
-struct Bench { to: std::fs::File, first: bool, arena: f64, last: f64, next: f64, press: f64, old: i32, left: bool, each: Vec<f64>, waits: Vec<f64>, card: Vec<f64>, query: u32 }
+struct Bench { to: std::fs::File, first: bool, arena: f64, last: f64, next: f64, press: f64, old: i32, left: bool, each: Vec<f64>, waits: Vec<f64> }
 fn ms() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0) }
 impl Bench {
-    fn new(f: &String) -> Bench { Bench { to: std::fs::File::create(f).expect("the bench file"), first: true, arena: 0.0, last: 0.0, next: 0.0, press: 0.0, old: 0, left: false, each: vec![], waits: vec![], card: vec![], query: 0 } }
+    fn new(f: &String) -> Bench { Bench { to: std::fs::File::create(f).expect("the bench file"), first: true, arena: 0.0, last: 0.0, next: 0.0, press: 0.0, old: 0, left: false, each: vec![], waits: vec![] } }
     fn say(&mut self, l: &str) { use std::io::Write; let _ = writeln!(self.to, "{l}"); }
     /// After each finished picture: turns taken so far, -1 without a cycle, -2 when dead. True at the end.
-    fn frame(&mut self, turns: i32, w: &win::Window, card: f64) -> bool {
+    fn frame(&mut self, turns: i32, w: &win::Window) -> bool {
         let t = ms();
         if self.first { self.first = false; self.say(&format!("first {t:.1}")) }
         if self.arena == 0.0 { if turns >= 0 { self.arena = t; self.last = t; self.next = t + 4500.0; self.say(&format!("arena {t:.1}")) } return false }
         if self.press > 0.0 && turns > self.old { self.waits.push(t - self.press); self.press = 0.0 }
         if t - self.press > 300.0 { self.press = 0.0 }
-        if t - self.arena > 4300.0 { self.each.push(t - self.last); self.card.push(card) }
+        if t - self.arena > 4300.0 { self.each.push(t - self.last) }
         self.last = t;
         if t - self.arena > 10500.0 {
             self.each.sort_by(f64::total_cmp); self.waits.sort_by(f64::total_cmp);
             let (e, n, k) = (self.each.clone(), self.each.len(), self.waits.clone());
             self.say(&format!("frames {n} fps {:.0} middle {:.3} p99 {:.3} worst {:.3}", n as f64 * 1000.0 / e.iter().sum::<f64>(), e[n / 2], e[n * 99 / 100], e[n - 1]));
             if !k.is_empty() { self.say(&format!("keys {} middle {:.3} worst {:.3}", k.len(), k[k.len() / 2], k[k.len() - 1])) }
-            self.card.sort_by(f64::total_cmp);
-            self.say(&format!("card middle {:.4} p99 {:.4}", self.card[n / 2], self.card[n * 99 / 100]));
             self.say("end");
             return true;
         }

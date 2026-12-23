@@ -27,7 +27,6 @@ gl! {
     CreateProgram() -> u32; AttachShader(u32, u32); BindAttribLocation(u32, u32, *const u8); LinkProgram(u32); GetProgramiv(u32, u32, *mut i32); UseProgram(u32);
     GetUniformLocation(u32, *const u8) -> i32; UniformMatrix4fv(i32, i32, u8, *const f32);
     EnableVertexAttribArray(u32); VertexAttribPointer(u32, i32, u32, u8, i32, P);
-    GenQueries(i32, *mut u32); BeginQuery(u32, u32); EndQuery(u32); GetQueryObjectuiv(u32, u32, *mut u32);
     GenFramebuffers(i32, *mut u32); BindFramebuffer(u32, u32);
     GenRenderbuffers(i32, *mut u32); BindRenderbuffer(u32, u32); RenderbufferStorage(u32, u32, i32, i32); FramebufferRenderbuffer(u32, u32, u32, u32);
 }

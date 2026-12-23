@@ -55,15 +55,6 @@ pub fn unit(a: [f32; 3]) -> [f32; 3] { let l = (a[0] * a[0] + a[1] * a[1] + a[2]
 impl Renderer {
     /// Waits until the picture is really drawn, for measuring.
     pub fn wait(&self) { unsafe { (self.gl.Finish)() } }
-    /// How long the graphics card worked since the last call, in milliseconds; for measuring.
-    pub fn worked(&self, q: &mut u32) -> f64 {
-        let mut ns = 0;
-        unsafe {
-            if *q == 0 { (self.gl.GenQueries)(1, q) } else { (self.gl.EndQuery)(0x88BF); (self.gl.GetQueryObjectuiv)(*q, 0x8866, &mut ns) }
-            (self.gl.BeginQuery)(0x88BF, *q);
-        }
-        ns as f64 / 1e6
-    }
     pub fn new() -> Result<Renderer, String> {
         let gl = Gl::load()?;
         unsafe {

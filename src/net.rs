@@ -661,7 +661,7 @@ impl Client {
             if mine { c.segs.retain(|s| s.net != 0 || s.d1 <= dist - run + 0.5) }
             c.pos = pos; c.dir = nd; c.wind = wind; c.vspeed = speed.max(0.01); c.accel = 0.0; c.last_ts = 0.0;
             c.time = time; c.dist = dist; c.turns = turns.max(1); c.braking = braking; c.brake_res = brake;
-            c.rubber = rub; c.malus = malus; c.rubber_speed = 1.0;
+            c.rubber = rub; c.malus = malus; c.rubber_speed = 1.0; c.deplete = 0.0;
             c.turn_pos = tpos; c.tail = tpos; c.tail_dist = dist - run; c.tail_time = time - run / speed.max(1.0);
             // turns we made after this moment have not happened yet; they are ridden again below
             c.turn_l = was.turn_l.min(c.tail_time); c.turn_r = was.turn_r.min(c.tail_time);
@@ -708,6 +708,7 @@ impl Client {
             self.world.coast(i, until);
             let c = &mut self.world.cyc[i];
             c.turn_l = was.turn_l; c.turn_r = was.turn_r;
+            if c.deplete > 0.0 && was.deplete > 0.0 { c.deplete = was.deplete }
             if !first {
                 let fix = (was.pos - c.pos).len();
                 self.stats.worst_fix = self.stats.worst_fix.max(fix); self.stats.sum_fix += fix;
@@ -725,8 +726,11 @@ impl Client {
         let c = &self.world.cyc[i];
         let mut d = vec![];
         put_coord(&mut d, c.pos); put_coord(&mut d, c.dir); put_real(&mut d, c.dist);
-        d.push(c.braking as u16); d.push(c.id); put_real(&mut d, c.time); d.push(c.turns);
-        let (pos, time, braking, wind) = (c.pos, c.time, c.braking, c.wind);
+        // a turn made after the rubber ran out is dated to the end of the step in which it did (gDestination::CopyFrom;
+        // Move has set lastTime by then). That is just too late for the server, so it saves nobody, as in the original
+        let time = if c.deplete > 0.0 { c.deplete } else { c.time };
+        d.push(c.braking as u16 | (self.chatting as u16) << 1); d.push(c.id); put_real(&mut d, time); d.push(c.turns);
+        let (pos, braking, wind) = (c.pos, c.braking, c.wind);
         let id = self.send(321, d);
         self.dests.push_back(Dest { id, pos, time, turn, braking, wind });
         if self.dests.len() > 60 { self.dests.pop_front(); }
@@ -788,7 +792,8 @@ impl Client {
         self.game_states();
         self.commit_walls();
         for c in &mut self.world.cyc {
-            c.ping = self.ping;
+            // rubber goes by the ping the server has for a player, not by the one we measure
+            c.ping = self.players.get(&c.player).map_or(0.0, |p| p.ping);
             if let Some(p) = self.players.get(&c.player) { c.team = p.team; if c.name != p.name { c.name = p.name.clone() } }
         }
         let now = self.now();
@@ -886,6 +891,30 @@ mod tests {
         for _ in 0..50 { cycle(&mut c, 101, 8, true) }
         assert_eq!(c.world.cyc.len(), 2, "the same cycle over and over is one cycle");
         assert_eq!(c.world.cyc[c.mine().unwrap()].id, 102);
+    }
+    /// As in the original, and not a moment earlier: the server would still grant such a turn.
+    #[test]
+    fn a_turn_after_the_rubber_ran_out_is_dated_to_the_end_of_that_step() {
+        let mut c = Client::connect("127.0.0.1:9", "player", [1, 2, 3]).unwrap();
+        c.my_player = 7;
+        cycle(&mut c, 100, 7, true);
+        c.world.rim.push((v2(60.0, -100.0), v2(60.0, 100.0))); c.world.bounds();
+        c.players.insert(7, Player { ping: 0.25, ..Default::default() });
+        c.phase = Phase::Play; c.poll();
+        let i = c.mine().unwrap();
+        assert_eq!(c.world.cyc[i].ping, 0.25, "rubber goes by the ping the server has for us");
+        let sent = |c: &Client| { let s = c.unacked.iter().rev().find(|s| s.desc == 321).unwrap(); let mut r = Rd::new(&s.data); r.coord(); r.coord(); r.real(); r.u(); r.u(); r.real() };
+        let mut t = 1.0;
+        while c.world.cyc[i].deplete == 0.0 { assert!(t < 3.0); t += 0.004; c.world.coast(i, t) }
+        let out = c.world.cyc[i].deplete;
+        assert!((out - t).abs() < 1e-9 && out > 1.4);
+        for _ in 0..30 { t += 0.004; c.world.coast(i, t) }
+        c.report(i, 1);
+        assert!((sent(&c) - out).abs() < 1e-4 && c.dests.back().unwrap().time == out);
+        c.world.do_turn(i, 1);
+        c.world.coast(i, t + 0.004);
+        c.report(i, 1);
+        assert!((sent(&c) - t - 0.004).abs() < 1e-4, "with rubber again, turns count from now");
     }
     /// A server's word that a player is somewhere else now.
     fn moved(c: &mut Client, o: u16, y: f64, turns: u16) {

@@ -24,6 +24,8 @@ pub struct Cycle {
     pub vspeed: f64, pub accel: f64, pub last_ts: f64,
     pub time: f64, pub dist: f64,
     pub rubber: f64, pub malus: f64, pub rubber_speed: f64,
+    /// the end of the step in which the rubber ran out, or 0 while there is some
+    pub deplete: f64,
     pub brake_res: f64, pub brake_use: f64, pub braking: bool,
     pub alive: bool, pub death_time: f64, pub spawn_time: f64,
     pub turns: u16, pub turn_l: f64, pub turn_r: f64, pub turn_pos: V2,
@@ -47,7 +49,7 @@ impl Cycle {
             id: 0, player: 0, team: 0, color: [1.0; 3], name: String::new(), pos, dir, wind: 0,
             vspeed: speed.max(0.1), accel: 0.0, last_ts: 0.0, time, dist: 0.0,
             rubber: 0.0, malus: 0.0, rubber_speed: 1.0, brake_res: 1.0, brake_use: 0.0, braking: false,
-            alive: true, death_time: 0.0, spawn_time: time, turns: 1, turn_l: time - 10.0, turn_r: time - 10.0, turn_pos: pos,
+            deplete: 0.0, alive: true, death_time: 0.0, spawn_time: time, turns: 1, turn_l: time - 10.0, turn_r: time - 10.0, turn_pos: pos,
             pending: VecDeque::new(), segs: vec![], holes: vec![], tail: pos, tail_dist: 0.0, tail_time: time,
             ping: 0.0, lag: (0.0, 0.0), remote: false, wall_pull: 0.0, killer: -2, offset: v2(0.0, 0.0),
         }
@@ -329,11 +331,14 @@ impl World {
         let (rt, mt) = (s.rubber_time, s.malus_time);
         let c = &mut self.cyc[i];
         c.rubber_speed = rspeed;
+        let mut empty = c.rubber + spent > granted;
         c.rubber = if c.remote { (c.rubber + spent).min(granted.max(0.0)) } else { c.rubber + spent };
         c.pos += c.dir * step;
         c.dist += step;
         c.time = t;
         if rt > 0.0 { c.rubber /= 1.0 + ts.max(0.0) / rt }
+        empty |= c.rubber >= granted;
+        c.deplete = if !empty { 0.0 } else if c.deplete > 0.0 { c.deplete } else { t };
         if mt > 0.0 { c.malus /= 1.0 + ts.max(0.0) / mt }
         c.brake_res = (c.brake_res - c.brake_use * ts).clamp(0.0, 1.0);
         died

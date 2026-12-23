@@ -29,7 +29,7 @@ impl Game {
         let (mut r, t): (Vec<Row>, Vec<TeamRow>) = match self {
             Game::L(l) => (l.players.iter().enumerate().map(|(i, p)| Row { name: p.name.clone(), color: part(p.color), alive: l.world.cyc[i].alive, score: p.score, ping: 0.0, team: p.team, chat: false, active: true, me: i == local::ME }).collect(),
                 l.teams.iter().map(|t| TeamRow { id: t.id, name: t.name.clone(), color: part(t.color), score: t.score }).collect()),
-            Game::N(c) => (c.players.iter().map(|(id, p)| Row { name: p.name.clone(), color: part(p.rgb), alive: c.world.cyc.iter().any(|q| q.player == *id && q.alive), score: p.score, ping: if *id == c.my_player { c.ping } else { p.ping }, team: p.team, chat: p.chat, active: !p.gone, me: *id == c.my_player }).collect(),
+            Game::N(c) => (c.players.iter().map(|(id, p)| Row { name: p.name.clone(), color: part(p.rgb), alive: c.world.cyc.iter().any(|q| q.player == *id && q.alive), score: p.score, ping: p.ping, team: p.team, chat: p.chat, active: !p.gone, me: *id == c.my_player }).collect(),
                 c.teams.iter().map(|(id, t)| TeamRow { id: *id, name: t.name.clone(), color: part(t.rgb), score: t.score }).collect()),
         };
         r.sort_by_key(|r| -r.score);

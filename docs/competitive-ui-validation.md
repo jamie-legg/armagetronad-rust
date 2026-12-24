@@ -43,6 +43,13 @@ Validation runs on a Linux host using the GNU Windows target and WineHQ 11 in an
 isolated prefix, with Xvfb for Windows graphics tests. This is not native Windows
 CI or a physical mouse/audio playtest.
 
+Final run on **2026-12-24**: **97 passed, 0 failed**, including 438 malformed
+package cases exercised by the package tests and 12 repeated plugin startups
+under the unchanged loading limits. The
+[full test output](evidence/competitive-ui/windows-tests.log) is retained.
+All 313 directly copied assets matched both their manifest hashes and the
+pinned source files; the generated Lua check and release cross-build passed.
+
 Commands:
 
 ```sh
@@ -86,6 +93,22 @@ The runner checks the reported screen and plugin state, including the expected
 disabled state when testing the original UI. It rejects a screenshot if the
 plugin silently stops or navigation reaches a different screen. Scripted events
 under Wine do not establish physical Windows input parity.
+
+On 2026-12-24, all **17** screen/state checks passed. The PNGs and diagnostic
+logs are saved in [evidence/competitive-ui](evidence/competitive-ui/captures.json),
+with executable, script and capture hashes. Representative screens:
+[home](evidence/competitive-ui/home.png),
+[800x600 home](evidence/competitive-ui/home-small.png),
+[account click](evidence/competitive-ui/account-click.png),
+[camera gallery](evidence/competitive-ui/cameras.png),
+[public leaderboard](evidence/competitive-ui/leaderboard.png),
+[practice HUD](evidence/competitive-ui/practice.png) and
+[skin disabled](evidence/competitive-ui/skin-off.png).
+
+Software OpenGL renders the populated board slowly on this host; the capture
+runner permits 120 seconds per case. These timings are not native Windows GPU
+benchmarks. An earlier Wine run stopped on a callback time budget; the final
+screen runs passed, and startup has a separate repeated regression check.
 
 ## Remaining acceptance and engine differences
 

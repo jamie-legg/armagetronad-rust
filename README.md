@@ -94,17 +94,17 @@ Build 877b03d, measured on 2026-12-24, 3 runs each, middle value. PC: Intel Core
 | Until the whole game is received | 0.3 s | 1.2 s | better |
 | Until the bikes are there (the server decides) | 1.9 s | 2.1 s | better |
 
-**Playing online.** Both clients at once on one test server with 7 computer players, each over a line of 105 ms with 4 ms jitter that loses 1% of the packets; 240 frames a second.
+**Playing online.** Both clients at once on one test server with 7 computer players, each over a line of 105 ms with 4 ms jitter that loses 1% of the packets; 240 frames a second. No verdict on where players are drawn: a few centimetres are about 1 ms of riding, and each client notes its places with code of its own.
 
 | | This client | Original | |
 |---|---|---|---|
 | Turn key until the turn leaves the PC | 2.5 ms | 2.1 ms | same |
 | Same, 9 of 10 are faster than | 3.9 ms | 4.1 ms | same |
 | Lag-o-meter (diamond) of the others, in ms of travel | 75 ms | 76 ms | same |
-| Others drawn off their place on the server, middle | 0.03 m | 0.06 m | better |
-| Same, 9 of 10 are closer than | 0.39 m | 0.35 m | same |
-| Same, 99 of 100 are closer than | 2.75 m | 3.04 m | better |
-| Own bike drawn off its place, 9 of 10 are closer than | 0.03 m | 0.06 m | better |
+| Others drawn off their place on the server, middle | 0.03 m | 0.06 m |  |
+| Same, 9 of 10 are closer than | 0.39 m | 0.35 m |  |
+| Same, 99 of 100 are closer than | 2.75 m | 3.04 m |  |
+| Own bike drawn off its place, 9 of 10 are closer than | 0.03 m | 0.06 m |  |
 | Walls behind the others drawn crooked, share of the time | 0.0% | 0.0% | same |
 | Ping shown | 139 ms | 151 ms |  |
 

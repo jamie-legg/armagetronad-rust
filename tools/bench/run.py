@@ -22,7 +22,7 @@ CONDITIONS = {
     "card": f"As under Speed with 1 opponent, both held at {FPS} frames a second. The card's own readings, five a second, while riding.",
     "list": "A test master server with 110 servers, each answering after 40 ms; one in eleven never answers. Seconds from the first word to the master.",
     "join": "An empty test server 40 ms away. Seconds from the client's first packet.",
-    "ride": f"Both clients at once on one test server with 7 computer players, each over a line of {LINE[0]} ms with {LINE[1]} ms jitter that loses 1% of the packets; {FPS} frames a second.",
+    "ride": f"Both clients at once on one test server with 7 computer players, each over a line of {LINE[0]} ms with {LINE[1]} ms jitter that loses 1% of the packets; {FPS} frames a second. No verdict on where players are drawn: a few centimetres are about 1 ms of riding, and each client notes its places with code of its own.",
     "loss": f"The same line, but the first packet with every third turn is lost on purpose.",
 }
 TITLES = {"speed": "Speed", "modern": "What the plugin Modern UI costs", "card": "Graphics card", "list": "Server list", "join": "Joining a server", "ride": "Playing online", "loss": "When a turn gets lost"}
@@ -54,10 +54,10 @@ ROWS = {
     "key_turn": ("ride", "Turn key until the turn leaves the PC", "ms", "lower", 1),
     "key_turn_90": ("ride", "Same, 9 of 10 are faster than", "ms", "lower", 1),
     "diamond": ("ride", "Lag-o-meter (diamond) of the others, in ms of travel", "ms", "lower", 0),
-    "others": ("ride", "Others drawn off their place on the server, middle", "m", "lower", 2),
-    "others_90": ("ride", "Same, 9 of 10 are closer than", "m", "lower", 2),
-    "others_99": ("ride", "Same, 99 of 100 are closer than", "m", "lower", 2),
-    "own_90": ("ride", "Own bike drawn off its place, 9 of 10 are closer than", "m", "lower", 2),
+    "others": ("ride", "Others drawn off their place on the server, middle", "m", None, 2),
+    "others_90": ("ride", "Same, 9 of 10 are closer than", "m", None, 2),
+    "others_99": ("ride", "Same, 99 of 100 are closer than", "m", None, 2),
+    "own_90": ("ride", "Own bike drawn off its place, 9 of 10 are closer than", "m", None, 2),
     "walls": ("ride", "Walls behind the others drawn crooked, share of the time", "%", "lower", 1),
     "ping": ("ride", "Ping shown", "ms", None, 0),
     "lost_turn": ("loss", "A lost turn reaches the server after", "ms", "lower", 0),

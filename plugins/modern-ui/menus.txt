@@ -1,21 +1,21 @@
-# Short menus. What they leave out is under settings, more.
+# Competitive-client navigation. Plugin management remains under settings.
 = main main_menu_text
 ! back mui_resume mui_resume_help game
 > play mui_play_help !game
+! plug:modern-ui:profile mui_profile mui_profile_help !game
+! plug:modern-ui:leaderboards mui_leaderboards mui_leaderboards_help !game
+corner plug:modern-ui:profile mui_profile mui_profile_help !game
 > mui_settings mui_settings_help
 ! team team_menu_title mui_team_help game
 > mui_match mui_match_help net
 ! reset mui_restart mui_restart_help local
 ! plug:modern-ui:help mui_help mui_help_help !game
-! plugins plugins plugins_help
 gap
 ! leave mui_leave mui_leave_help game
 ! quit mui_quit mui_quit_help !game
 = play mui_play
 ! internet mui_online mui_online_help
 ! start mui_practice mui_practice_help
-> network network_menu_help
-> gameset game_settings_menu_help
 gap
 ! back mui_back mui_back_help
 = mui_match mui_match
@@ -27,8 +27,8 @@ gap
 = mui_settings mui_settings
 > player mui_player_help
 > mui_visuals mui_visuals_help
-> sound sound_menu_help
-> mui_more mui_more_help
+p modern-ui sound mui_sound mui_sound_help default:mui_modern legacy:mui_legacy off:mui_off
+! plugins plugins plugins_help
 gap
 ! back mui_back mui_back_help
 = player mui_player
@@ -61,10 +61,10 @@ gap
 > display mui_display_help
 > camera mui_camera_help
 > mui_graphics mui_graphics_help
-! looks:modern-ui mui_looks mui_looks_help
 gap
 ! back mui_back mui_back_help
 = display mui_display
+p modern-ui font mui_font mui_font_help default:mui_normal small:mui_small
 t FULLSCREEN mui_full mui_full_help
 w WINDOW_SIZE mui_size mui_size_help
 s ARMAGETRON_VSYNC mui_sync mui_sync_help 1:screen_vsync_default 0:screen_vsync_on 2:screen_vsync_off
@@ -80,7 +80,7 @@ r CAMERA_CUSTOM_PITCH -1.5 .5 .01 mui_pitch mui_pitch_help
 r CAMERA_CUSTOM_TURN_SPEED 1 100 1 mui_turn mui_turn_help
 i START_FOV_1 30 160 1 mui_fov mui_fov_help
 t AXES_INDICATOR mui_axes mui_axes_help
-> mui_views mui_views_help
+! plug:modern-ui:cameras mui_cameras mui_cameras_help
 gap
 > hud mui_hud_help
 gap
@@ -103,30 +103,30 @@ gap
 t SHOW_HUD mui_showhud mui_showhud_help
 t SHOW_SPEED mui_speed mui_speed_help
 t SHOW_BRAKE mui_brake mui_brake_help
+q modern-ui brake_value mui_brake_value mui_brake_value_help
 t SHOW_RUBBER mui_rubber mui_rubber_help
-! plug:modern-ui:meters mui_meters mui_meters_help
+q modern-ui rubber_value mui_rubber_value mui_rubber_value_help
+v modern-ui meter_style mui_meter_style mui_meter_style_help modern:mui_modern legacy:mui_legacy
+v modern-ui meter_size mui_meter_size mui_meter_size_help small:mui_small normal:mui_normal large:mui_large extra:mui_extra
 gap
 t SHOW_SCORE mui_score mui_score_help
 t SHOW_FASTEST mui_fastest mui_fastest_help
 t SHOW_ALIVE mui_alive mui_alive_help
-t HUD_MAP mui_map mui_map_help
 gap
 t SHOW_FPS mui_showfps mui_showfps_help
 t SHOW_PING mui_ping mui_ping_help
 gap
 t SHOW_TIME mui_time mui_time_help
-t SHOW_TIME_24 mui_time24 mui_time24_help
+s SHOW_TIME_24 mui_clock_format mui_clock_format_help 0:mui_twelve 1:mui_twentyfour
+q modern-ui hint mui_hint mui_hint_help
 gap
 ! back mui_back mui_back_help
 = mui_graphics mui_graphics
-s FLOOR_DETAIL mui_floor mui_floor_help 0:mui_clear 2:mui_textured 3:mui_sharp 1:mui_lines
+! plug:modern-ui:walls mui_walls mui_walls_help
+s FLOOR_DETAIL mui_floor mui_floor_help 0:mui_clear 2:mui_textured
 s TEXTURE_MODE_2 mui_bike mui_bike_help -1:mui_solid 9729:mui_textured 9987:mui_smooth
 t SPARKS pref_sparks_text pref_sparks_help
 t EXPLOSION pref_explosion_text pref_explosion_help
-> prefs preferences_menu_help
-> detail detail_settings_menu_help
-gap
-! defaults graphics_load_defaults_text graphics_load_defaults_help
 gap
 ! back mui_back mui_back_help
 = mui_more mui_more

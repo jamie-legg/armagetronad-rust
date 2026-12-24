@@ -1,0 +1,44 @@
+{
+  "bronze": {
+    "source": "rcl-dashboard/public/assets/ranks/bronze.png",
+    "sha256": "32bcf03fd4e01938e19cb313537d3a247f7f4bef761a47570379a764cb94806f"
+  },
+  "silver": {
+    "source": "rcl-dashboard/public/assets/ranks/silver.png",
+    "sha256": "8161c1471be20e3de3f6076346a55f00710f8b2619f75af786efef3301168929"
+  },
+  "gold": {
+    "source": "rcl-dashboard/public/assets/ranks/gold.png",
+    "sha256": "33888ed260699523fb1244acb204abbe34c47a1b3bd0d60d3e0f8d61b488d524"
+  },
+  "platinum": {
+    "source": "rcl-dashboard/public/assets/ranks/platinum.png",
+    "sha256": "c66b79f9bcf3a8badcaa38792b50a340e52e892ec031cec6bb71111bcf7bba54"
+  },
+  "diamond": {
+    "source": "rcl-dashboard/public/assets/ranks/diamond-master-7.png",
+    "sha256": "2eee8d94eb2816917594a1ede4e341b0eab6b15e888b8915fd2f19383dc740ad"
+  },
+  "amethyst": {
+    "source": "rcl-dashboard/public/assets/ranks/diamond-amethyst-9.png",
+    "sha256": "4ee75eafdf90a2d8d5052d86847b2755449ddd682d888aee3b2b7ee874fe7056"
+  },
+  "master": {
+    "source": "rcl-dashboard/public/assets/ranks/master.png",
+    "sha256": "3a9427fbd2a10b31b5644121ba7b58c19e51995c37994b25dad287f36bf3b911"
+  },
+  "grandmaster": {
+    "source": "rcl-dashboard/public/assets/ranks/grandmaster.png",
+    "sha256": "19ccc410e87ad322b69791317457b582ad6df17b107db9c8911e8e70449f47f4"
+  },
+  "legend": {
+    "source": "rcl-dashboard/public/assets/ranks/legend-v2.png",
+    "sha256": "0b25da66a8e78ef01a895c3bd34736c34882faca63518373df29642d9920927a"
+  },
+  "account": {
+    "source": "rcl-dashboard/components/hub/layout/Nav.tsx",
+    "svg": "account.svg",
+    "rasterization": "CairoSVG, 96x96 RGBA; original 24x24 viewBox, 1.5px stroke; white mask tinted at render time",
+    "sha256": "7e6053138db8b19bc37640b4aac87d07bc0478c009d8c89009a403d5c7d44706"
+  }
+}

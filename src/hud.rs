@@ -4,7 +4,7 @@ use std::f64::consts::PI;
 
 /// One line of the score table.
 #[derive(Clone, Default)]
-pub struct Row { pub name: String, pub color: [f32; 3], pub alive: bool, pub score: i32, pub ping: f64, pub team: u16, pub chat: bool, pub active: bool, pub me: bool }
+pub struct Row { pub id: u16, pub name: String, pub color: [f32; 3], pub alive: bool, pub score: i32, pub ping: f64, pub team: u16, pub chat: bool, pub active: bool, pub me: bool }
 #[derive(Clone, Default)]
 pub struct TeamRow { pub id: u16, pub name: String, pub color: [f32; 3], pub score: i32 }
 
@@ -114,6 +114,16 @@ impl Renderer {
         self.label(lx + size * 1.1, ly, size, &format!("0xcccccc{}", number(max)), 0.12);
         if y >= size * 0.24 { self.label(lx - x * 1.45 * size, ly + y * 1.35 * size, size, &format!("0xccffff{v:.1}"), 0.12) }
         self.label(lx - 0.15 * size * (title.len() as f64 - 0.5) / 2.0, ly, size, &format!("0xff3333{title}"), 0.12);
+    }
+    pub fn resource_gauge(&mut self, value: f64, maximum: f64, at: (f64, f64, f64), brake: bool, exact: bool) {
+        self.gauge(value, maximum, at, if brake { " Brakes" } else { " Rubber Used" }, [0.5,0.5,1.0,1.0]);
+        if exact {
+            let remaining = if brake { value } else { maximum-value };
+            let (w,h) = self.port();
+            let x = (at.0+at.2) as f32*w; let y = ((at.1+at.2+0.055) as f32+1.0)*h-1.0;
+            let s = format!("{} / {} left", number(remaining.clamp(0.0,maximum)), number(maximum));
+            self.text(x,y,0.0175*self.size.1 as f32/self.size.0 as f32,0.035,&s,1,WHITE,None,Codes::Use);
+        }
     }
     pub fn hud(&mut self, h: &mut Hud) {
         let (k, cfg) = (h.look, h.look.cfg);

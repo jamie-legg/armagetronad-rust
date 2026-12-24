@@ -27,9 +27,9 @@ impl Game {
     fn rows(&self) -> (Vec<Row>, Vec<TeamRow>) {
         let part = |c: [u16; 3]| c.map(|x| (x as f32 / 15.0).min(1.0));
         let (mut r, t): (Vec<Row>, Vec<TeamRow>) = match self {
-            Game::L(l) => (l.players.iter().enumerate().map(|(i, p)| Row { name: p.name.clone(), color: part(p.color), alive: l.world.cyc[i].alive, score: p.score, ping: 0.0, team: p.team, chat: false, active: true, me: i == local::ME }).collect(),
+            Game::L(l) => (l.players.iter().enumerate().map(|(i, p)| Row { id: i as u16 + 1, name: p.name.clone(), color: part(p.color), alive: l.world.cyc[i].alive, score: p.score, ping: 0.0, team: p.team, chat: false, active: true, me: i == local::ME }).collect(),
                 l.teams.iter().map(|t| TeamRow { id: t.id, name: t.name.clone(), color: part(t.color), score: t.score }).collect()),
-            Game::N(c) => (c.players.iter().map(|(id, p)| Row { name: p.name.clone(), color: part(p.rgb), alive: c.world.cyc.iter().any(|q| q.player == *id && q.alive), score: p.score, ping: p.ping, team: p.team, chat: p.chat, active: !p.gone, me: *id == c.my_player }).collect(),
+            Game::N(c) => (c.players.iter().map(|(id, p)| Row { id: *id, name: p.name.clone(), color: part(p.rgb), alive: c.world.cyc.iter().any(|q| q.player == *id && q.alive), score: p.score, ping: p.ping, team: p.team, chat: p.chat, active: !p.gone, me: *id == c.my_player }).collect(),
                 c.teams.iter().map(|(id, t)| TeamRow { id: *id, name: t.name.clone(), color: part(t.rgb), score: t.score }).collect()),
         };
         r.sort_by_key(|r| -r.score);
@@ -121,6 +121,18 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
         if done {
             write_bmp(&shot.unwrap().0, ww, hh, &px).map_err(|e| e.to_string())?;
             println!("{frames} frames in {:.2}s, {:.0} per second", start.elapsed().as_secs_f32(), frames as f32 / start.elapsed().as_secs_f32());
+            println!("capture screen {} scores={}", if a.browser.is_some() { "browser" } else { a.ui.stack.last().map_or("game", |m| m.id.as_str()) }, a.scores);
+            for p in a.plug.all.iter().filter(|p| p.on) {
+                // Report state, never script errors, settings or account data.
+                let state = if p.running { "running" } else { match p.why.as_str() {
+                    "it took more than half a millisecond a frame" => "frame-budget",
+                    "it ran for too long" => "call-budget",
+                    "it used more than 32 MB of memory" => "memory-budget",
+                    _ => "unavailable",
+                } };
+                println!("capture plugin {} {state}", p.host.info.id);
+                if !p.failed_hook.is_empty() { println!("capture failed hook {}", p.failed_hook); }
+            }
             if let Some(g) = &a.game { if let Some(c) = g.me().and_then(|i| g.world().cyc.get(i)) { println!("turns {} heading {:?} braking {} alive {} binds {}", c.turns - 1, (c.dir.x as i32, c.dir.y as i32), c.braking, c.alive, a.cfg.binds.len()) } }
             if let Some(Game::N(c)) = &mut a.game { println!("{:?} {:?}", c.phase, c.stats); c.quit() }
             break;
@@ -388,7 +400,7 @@ impl App {
             In::Close => self.quit = true,
             // the original's way out, from anywhere
             In::Key(27, _, true) if win::shift() => self.quit = true,
-            In::Mouse(x, y) => { self.plug_at.mouse = (x, y); if self.ui.held { if let Out::Set(k) = self.ui.slide(x, &mut self.cfg) { self.changed(&k) } } else if self.browser.is_none() { let n = self.ui.at(); self.ui.point(y, &self.cfg); if n != self.ui.at() { audio::menu(0) } } }
+            In::Mouse(x, y) => { self.plug_at.mouse = (x, y); if self.ui.held { if let Out::Set(k) = self.ui.slide(x, &mut self.cfg) { self.changed(&k) } } else if let Some(b) = &mut self.browser { if b.point(x, y) { audio::menu(0) } } else { let n = self.ui.at(); self.ui.point(x, y, &self.cfg); if n != self.ui.at() { audio::menu(0) } } }
             In::Key(0, 0x201, down) if self.browser.is_none() && (!down && self.ui.held || down && self.ui.open() && self.ui.grab.is_none() && self.ui.grips(self.plug_at.mouse.0, self.plug_at.mouse.1)) => { self.ui.held = down; if down { if let Out::Set(k) = self.ui.slide(self.plug_at.mouse.0, &mut self.cfg) { self.changed(&k) } } }
             // on the way into a server it stops the attempt
             In::Key(27, _, true) if matches!(&self.game, Some(Game::N(c)) if !c.seen()) => { self.con.print(&t("network_login_failed_abort"), self.clock); self.leave() }
@@ -396,13 +408,21 @@ impl App {
             In::Blur => { self.away = true; self.let_go(); self.ui.up(); if let Some(b) = &mut self.browser { b.up() } }
             In::Key(_, _, true) if self.title == Some(None) => { self.title = Some(Some(self.clock)); self.eat = true }
             In::Char(c) => if self.ui.open() && !c.is_control() { self.menu_key(0, c, 0) },
-            In::Key(0, code @ 0x201..=0x205, down) if self.ui.open() && self.ui.grab.is_none() && menu::dressed().mouse => { let k = if self.browser.is_some() { [13, 0, 27, 0x26, 0x28][code as usize - 0x201] } else { self.ui.click(code, self.plug_at.mouse.1) }; if down && k != 0 { self.menu_key(k, '\0', 0) } self.ui.up(); if let Some(b) = &mut self.browser { b.up() } }
+            In::Key(0, code @ 0x201..=0x205, down) if self.browser.is_some() && menu::skinned() => {
+                if down { let result = self.browser.as_mut().unwrap().click(code, self.plug_at.mouse.0, self.plug_at.mouse.1, &mut self.cfg); if let Some(a) = result { self.browser_action(&a) } }
+                if let Some(b) = &mut self.browser { b.up() }
+            }
+            In::Key(0, code @ 0x201..=0x205, down) if self.ui.open() && self.ui.grab.is_none() && menu::dressed().mouse => { let k = if self.browser.is_some() { [13, 0, 27, 0x26, 0x28][code as usize - 0x201] } else { self.ui.click(code, self.plug_at.mouse.0, self.plug_at.mouse.1) }; if down && k != 0 { self.menu_key(k, '\0', 0) } self.ui.up(); if let Some(b) = &mut self.browser { b.up() } }
             // the letter that follows is what counts; the key alone would be taken for Enter
             In::Key(32, _, true) if self.ui.open() && self.browser.is_none() && self.ui.writes() => {}
             In::Key(k, code, down) if self.ui.open() => if down { self.menu_key(k, '\0', code) } else { self.ui.up(); if let Some(b) = &mut self.browser { b.up() } },
             In::Key(k, _, true) if k == 13 && win::alt() => { let f = !self.cfg.b("FULLSCREEN"); self.set("FULLSCREEN", if f { "1" } else { "0" }) }
             In::Key(k, code, down) => match self.cfg.binds.iter().find(|b| b.0 == code).map(|b| b.1.clone()) { Some(a) => self.bound(&a, down), None => if k == 27 && down { self.bound("INGAME_MENU", true) } },
         }
+    }
+    fn browser_action(&mut self, action: &str) {
+        if action == "close" { self.browser = None }
+        else if let Some((address, name)) = action.strip_prefix("connect ").and_then(|s| s.split_once(' ')) { self.join(address, name) }
     }
     fn menu_key(&mut self, k: u32, c: char, scan: u16) {
         if let Some(b) = self.browser.as_mut().filter(|_| self.ui.page.is_none()) {
@@ -655,7 +675,7 @@ impl App {
     fn draw(&mut self, r: &mut Renderer, ww: i32, hh: i32, shot: bool, dt: f64) -> Vec<u8> {
         r.size = (ww, hh); self.size = r.size;
         self.plug.frame();
-        if self.plug.relook { self.plug_look(r) }
+        if self.plug.relook { self.plug_look(r); if menu::skinned() && self.title == Some(None) { self.title = None; } }
         let c = &self.cfg;
         r.ink = false;
         // over a plugin's pale ground what has no band behind it is written dark
@@ -668,11 +688,12 @@ impl App {
         match &self.game {
             None => {
                 // while a list is fetched there is only the console
-                let busy = self.browser.as_ref().is_some_and(|b| b.loading) && self.ui.page.is_none();
-                if !busy { let q = |k| c.f(k) as f32; backdrop(r, clock, [q("FLOOR_RED"), q("FLOOR_GREEN"), q("FLOOR_BLUE"), 1.0], &mut m) }
+                let busy = self.browser.as_ref().is_some_and(|b| b.loading) && self.ui.page.is_none() && !menu::skinned();
+                if !busy && !menu::skinned() { let q = |k| c.f(k) as f32; backdrop(r, clock, [q("FLOOR_RED"), q("FLOOR_GREEN"), q("FLOOR_BLUE"), 1.0], &mut m) }
+                if !busy && self.plug.live && self.browser.is_some() { plug_draw(&mut self.plug, r, &mut self.ui, c"on_frame_menu") }
                 if busy { self.con.draw(r, &self.cfg, clock, 100, true) }
                 else if let Some(b) = self.browser.as_mut().filter(|_| self.ui.page.is_none()) { r.ink = ink; b.draw(r, clock, dt as f32, self.ui.frame); r.ink = false; self.ui.frame = self.ui.frame.wrapping_add(1) }
-                else if self.title != Some(None) { if self.plug.live { plug_draw(&mut self.plug, r, c"on_frame_menu") } self.ui.draw(r, &self.cfg, clock, dt as f32) }
+                else if self.title != Some(None) { if self.plug.live { plug_draw(&mut self.plug, r, &mut self.ui, c"on_frame_menu") } self.ui.draw(r, &self.cfg, clock, dt as f32) }
                 if let Some(t0) = self.title {
                     let a = t0.map_or(1.0, |t| 1.0 - (clock - t) as f32);
                     if a <= 0.0 { self.title = None } else { title(r, a) }
@@ -697,14 +718,14 @@ impl App {
                     self.con.draw(r, &self.cfg, clock, height, self.ui.typing() || online);
                     if menu { r.rect(-1.0, -1.0, 1.0, 1.0, [0.0, 0.0, 0.0, self.dark]) }
                     r.ink = ink; r.hud(&mut Hud { menu, look: &look, rows: &self.rows.0, fps: self.fps, zones, typing: self.ui.typing(), taken: self.plug.replaces("hud"), fastest: &mut self.fastest }); r.ink = false;
-                    if self.plug.live && !menu { plug_draw(&mut self.plug, r, c"on_frame_hud") }
+                    if self.plug.live && !menu { plug_draw(&mut self.plug, r, &mut self.ui, c"on_frame_hud") }
                     if self.scores && !menu && !self.plug.replaces("scores") { r.ink = ink; r.scores(&self.rows.0, &self.rows.1); r.ink = false }
                 } else {
                     // between rounds there is nothing but the console, in its full height
                     self.con.draw(r, &self.cfg, clock, 100, true);
                     if menu { r.rect(-1.0, -1.0, 1.0, 1.0, [0.0, 0.0, 0.0, self.dark]) }
                 }
-                if menu && self.plug.live { plug_draw(&mut self.plug, r, c"on_frame_menu") }
+                if menu && self.plug.live { plug_draw(&mut self.plug, r, &mut self.ui, c"on_frame_menu") }
                 self.ui.draw(r, &self.cfg, clock, dt as f32);
             }
         }

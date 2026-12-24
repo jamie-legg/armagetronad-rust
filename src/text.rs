@@ -29,6 +29,12 @@ pub fn aspect_w(size: (i32, i32)) -> f32 { (4.0 / 3.0 * size.1 as f32 / size.0 a
 pub fn pixelize(x: f32, n: i32) -> f32 { 2.0 * ((0.5 * x * n as f32) as i32 as f32 + 0.5) / n as f32 }
 
 // ---- letters as wide as they are, for a plugin's font ----
+thread_local! { static GEOMETRY: std::cell::Cell<(f32, f32, f32, f32, f32)> = const { std::cell::Cell::new((1.0, 256.0, 256.0, 1.0, 0.0)) }; }
+pub fn font_metrics(m: Option<crate::plug::pack::FontMetrics>) {
+    GEOMETRY.with(|g| g.set(m.as_ref().map_or((1.0, 256.0, 256.0, 1.0, 0.0), |m| (m.aspect * 2.0 * m.height_scale, m.size.0, m.size.1, m.height_scale, m.top_offset))));
+    if let Some(m) = m { OWN.with(|o| *o.borrow_mut() = Some(m.glyphs)); }
+}
+
 type Widths = Box<[(f32, f32); 256]>;
 thread_local! { static OWN: std::cell::RefCell<Option<Widths>> = const { std::cell::RefCell::new(None) }; }
 /// From now on single lines are set with each letter's own width, found in the two pictures; None: all as wide, as in the original.
@@ -88,8 +94,11 @@ impl Renderer {
     fn glyph(&mut self, c: u8, l: f32, t: f32, w: f32, h: f32, small: bool, col: C4) {
         let (n, tw, th, px, tex) = if small { ((c as i32 - 32) & 255, 5.0 / 128.0, 9.0 / 128.0, 0.5 / 128.0, T::FontS) }
             else if c < 128 { (c as i32, 1.0 / 16.0, 1.0 / 8.0, 0.5 / 256.0, T::Font) } else { (c as i32 - 128, 1.0 / 16.0, 1.0 / 8.0, 0.5 / 256.0, T::FontX) };
+        let (stretch, iw, ih, height_scale, top_offset) = GEOMETRY.with(|g| g.get());
+        let (w, h, t) = if !small && proportional_on() { (w * stretch, h * height_scale, t + h * top_offset) } else { (w, h, t) };
+        let (px, py) = if !small && proportional_on() { (0.5 / iw, 0.5 / ih) } else { (px, px) };
         let (x, y) = ((n % 16) as f32, (n / 16) as f32);
-        let (u0, u1, v0, v1) = (x * tw + px, (x + 1.0) * tw - px, y * th + px, (y + 1.0) * th - px);
+        let (u0, u1, v0, v1) = (x * tw + px, (x + 1.0) * tw - px, y * th + py, (y + 1.0) * th - py);
         self.flat(tex);
         self.quad([[l, t - h, 0.0, u0, v1], [l + w, t - h, 0.0, u1, v1], [l + w, t, 0.0, u1, v0], [l, t, 0.0, u0, v0]], col);
     }
@@ -99,7 +108,7 @@ impl Renderer {
         let mut i = 0;
         let mut mark = None;
         loop {
-            if f.cursor.is_some_and(|k| k.1 == i) { mark = Some((f.left + f.x as f32 * f.cw, f.top - f.line as f32 * f.ch)) }
+            if f.cursor.is_some_and(|k| k.1 == i) { mark = Some((f.left + f.pen.unwrap_or(f.x as f32) * f.cw, f.top - f.line as f32 * f.ch)) }
             let Some(&k) = c.get(i) else { break };
             if k == '\n' { f.line += 1; f.x = 0; i += 1; continue }
             if k == ' ' || k == '\t' {
@@ -148,10 +157,10 @@ impl Renderer {
     /// One line around `x`: -1 starts there, 0 centres, 1 ends there. It shrinks when it does not fit.
     #[allow(clippy::too_many_arguments)]
     pub fn text(&mut self, x: f32, y: f32, mut w: f32, mut h: f32, s: &str, center: i32, c: C4, cursor: Option<(u8, usize)>, codes: Codes) {
-        let own = proportional_on() && cursor.is_none() && codes == Codes::Use;
+        let own = proportional_on();
         // such letters keep their own shape: a cell of the picture is half as wide as it is high
         if own { w = h * 0.5 * self.size.1 as f32 / self.size.0 as f32 }
-        let n = if own { cells(&plain(s)) } else if codes == Codes::Use { len(s) as f32 } else { s.chars().count() as f32 };
+        let n = if own { cells(&if codes == Codes::Use { plain(s) } else { s.into() }) } else if codes == Codes::Use { len(s) as f32 } else { s.chars().count() as f32 };
         let room = match center { -1 => 0.9 - x, 0 => 1.9, _ => x + 0.9 };
         let top = y + h * 0.5;
         if n * w > room { h *= room / (n * w); w = room / n }

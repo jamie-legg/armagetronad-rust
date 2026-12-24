@@ -147,3 +147,45 @@ mui_map	map
 mui_map_help	show the small map of the arena.
 plugins_no_preset	default
 plugins_preset_help	changes the settings that come with the preset. default puts yours back.
+
+main_menu_text	retrocycles
+ingame_menu_text	menu
+mui_cameras	camera presets
+mui_cameras_help	preview and apply a camera setup.
+mui_walls	wall presets
+mui_walls_help	preview and apply a wall texture.
+
+mui_sound	sound
+mui_sound_help	choose modern, legacy or off.
+mui_modern	modern
+mui_legacy	legacy
+mui_off	off
+menuitem_exit_text	back
+menuitem_exit_help	return to the previous menu.
+
+mui_font	font size
+mui_font_help	choose normal or small menu text.
+mui_normal	normal
+mui_small	small
+
+mui_profile my profile
+mui_profile_help your ranks and recent matches.
+mui_leaderboards leaderboards
+mui_leaderboards_help public rankings by game mode.
+
+mui_brake_value brake value
+mui_brake_value_help show brake remaining / maximum beside the meter.
+mui_rubber_value rubber value
+mui_rubber_value_help show rubber remaining / server maximum beside the meter.
+mui_meter_style meter style
+mui_meter_style_help modern bars or the original brake and rubber gauges.
+mui_meter_size meter size
+mui_meter_size_help size of the modern brake and rubber meters.
+mui_large large
+mui_extra extra large
+mui_clock_format clock format
+mui_clock_format_help display the clock in 12 or 24 hour format.
+mui_twelve_text 12 hour
+mui_twentyfour_text 24 hour
+mui_hint menu hint
+mui_hint_help show esc / menu in the top-right corner.

@@ -21,6 +21,7 @@ pub type H = *mut c_void;
     pub fn GetForegroundWindow() -> H;
     pub fn ClientToScreen(h: H, p: *mut RECT) -> i32;
     pub fn GetKeyState(k: i32) -> i16;
+    pub fn SystemParametersInfoW(action: u32, param: u32, data: H, flags: u32) -> i32;
     pub fn GetClientRect(h: H, r: *mut RECT) -> i32;
     pub fn GetWindowRect(h: H, r: *mut RECT) -> i32;
     pub fn AdjustWindowRect(r: *mut RECT, s: u32, m: i32) -> i32;
@@ -204,3 +205,9 @@ pub fn alt() -> bool { unsafe { GetKeyState(0x12) < 0 } }
 pub fn alert(s: &str) { unsafe { MessageBoxW(std::ptr::null_mut(), wide(s).as_ptr(), wide("RCL").as_ptr(), 0x10); } }
 
 pub fn clock() -> (u32, u32) { let mut t = [0u16; 8]; unsafe { GetLocalTime(&mut t) } (t[4] as u32, t[5] as u32) }
+
+/// Use the same Windows menu-animation preference as the competitive client.
+pub fn menu_motion() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| { let mut enabled = 1i32; unsafe { SystemParametersInfoW(0x1002, 0, (&mut enabled as *mut i32).cast(), 0); } enabled != 0 })
+}

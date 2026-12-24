@@ -1,7 +1,38 @@
-Modern UI, draft
+retrocycles competitive interface
 
-Order and wording of the menus, layout of the in-game display and the scoreboard: after a GPL-2.0 client made for the league, with its maker's permission. Written again for the plugin format.
-Font: Manrope, copyright 2018 The Manrope Project Authors, SIL Open Font License 1.1 (OFL.txt).
-Sounds: made by a script from sine waves and noise. No recording is used.
-Pale and night arena, arrow bike: RCL's first client, GPL-2.0.
-Camera presets: from the league's resources page.
+Reference: Ellis's competitive client, commit
+8a573fb04c905761c93d4f35ca70fadcbcff2303, rcl/personal-hub:
+https://github.com/jamie-legg/retrocycles-rcl-client
+User repository: https://github.com/37715/retrocycles
+
+The presentation code is ported from that competitive client under GPL-2.0-or-later.
+The source files and SHA-256 of each directly copied asset are in ASSETS.json.
+The older pale/night arena redesign is not part of this skin.
+
+Manrope: copyright 2018 The Manrope Project Authors, SIL Open Font License 1.1
+(OFL.txt). fonts/manrope.ttf is the reference's Manrope-Text.ttf. The atlas and
+advances are generated from it by tools/competitive_assets.py; no substitute font.
+
+Sounds: byte-identical competitive-client native/classic-ui/audio recordings:
+cyclrun, turn, scrape, focus, activate, and Ellis's supplied hitmarker.
+The hitmarker source and PCM provenance are in data/hitmarker-origin.json.
+The silent explosion override suppresses the spatial crash under the global cue.
+Legacy sound uses the Rust client's original Armagetron bank; off is silent.
+
+Menu background: the original public leaderboard replay recording, with its
+riders, timestamps, trails, breaks, deaths and shrinking ring retained.
+See data/replay-origin.json. It is a recorded menu decoration, not live game data.
+
+Camera and wall images: actual native reference-client renders. Wall textures:
+Armagetron Advanced (legacy), Ellis (glass), Koala (smooth); neon is untextured.
+Camera settings: Armagetron Advanced, Koala, Ellis, Olive, Kronkleberry.
+Original source URLs, credits, settings and capture provenance are retained in
+data/preset-origins.json. Rust applies the settings it supports.
+
+Account/rank art and tournament medals: the exact competitive-client assets,
+originally from Retrocycles League; see data/ranks-origin.json and
+data/personal-origin.json. Country flags: country-flag-icons 1.6.20, MIT,
+with its licence preserved in data/flags-LICENSE.txt.
+
+Kill-notice patterns: the competitive client's generated table of the stock
+Armagetron locale messages, GPL-2.0-or-later, in data/kill-patterns.h.

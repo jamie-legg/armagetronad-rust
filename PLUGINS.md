@@ -64,7 +64,7 @@ Choosing another preset, or switching the plugin off, brings the player's own se
 
 **What stays fair.** A cycle's wall is as solid and as high as in the original, whatever its picture says, and keeps the player's colour. Bikes keep about their size. Plugins bring no native code and no shaders.
 
-**In `menus.txt`**, `! plug:my-plugin a_text a_help` opens your page and `! plug:my-plugin:top a_text a_help` the page `top` of it. **Plugins** is always in the main menu, added at its end if you leave it out.
+**In `menus.txt`**, `! plug:my-plugin a_text a_help` opens your page and `! plug:my-plugin:top a_text a_help` the page `top` of it. **Plugins** stays reachable: it is added to the main menu unless that menu or a direct submenu already contains an unconditional `! plugins` entry.
 
 ### plugin.json
 | Name | |
@@ -72,7 +72,7 @@ Choosing another preset, or switching the plugin off, brings the player's own se
 | `id` | 2 to 40 of `a-z`, `0-9`, `-`; the folder's or file's name |
 | `name`, `author`, `licence`, `summary` | what players see; all needed |
 | `version` | three numbers, `"1.0.0"` |
-| `api` | `2` |
+| `api` | `2` or `3`; use `3` for the extensions below |
 | `permissions` | what the script uses, from the list below. Players see them before they switch it on |
 | `hosts` | the sites it talks to, with the permission `web` |
 | `needs` | plugins that have to be on too: `["other-plugin 1.2.0"]`, that version or newer |
@@ -94,7 +94,8 @@ The game calls these functions if your script has them:
 | `on_settings(name)` | the player changed a row of your page |
 | `on_action(id)` | a key for one of your actions was pressed |
 | `on_round_start()`, `on_round_end()` | |
-| `on_death(name, own)` | a cycle is gone; `own` is true for the player's |
+| `on_death(name, own, player_id, life_id)` | a cycle is gone; `own` is true for the player's. API 2 callbacks can ignore the added arguments |
+| `on_session_end()` | the current game was left; clear observations for that session |
 | `on_frame_hud()`, `on_frame_menu()` | every frame, over the game or beneath the menu. The only place to draw; needs `hud` |
 | `on_line(text)` | a line came into the console, without its colours |
 | `on_chat_show(name, line)` | before a chat line is shown. Return `false` to hide it or a text to show instead; needs `chat` |
@@ -118,11 +119,108 @@ What a script can call, by permission:
 The screen is 1080 high and `draw.width()` wide, from the top left. A colour is `"#RRGGBB"`. `rubber` and `brakes` go from 0 to 1.
 
 **The web.** Only `https://`, only your `hosts`, no redirects. `status` is 0 if there was no answer. A `token` is sent as `Authorization: Bearer`. 60 requests a minute, 4 at a time, 512 KB an answer, 15 seconds.
-`web.open` and `server.join` work only when the player presses a button or key of yours.
+`server.join` works only when the player presses a button or key of yours. `web.open` also works in the direct response callback of a request started by that press (for browser approval); a later polling response has no such permission.
 While you build a site, `localhost:8090` works as a host if the game is started with `RCL_PLUGINS_DEV=1` set. `python tools/plugin.py site` is one for `samples/sample-ranked`.
 
 **Limits.** 8 ms a call (50 for `on_load`), half a millisecond a frame on average, 32 MB of memory, 2,000 things drawn a frame, 60 rows, 64 settings of 200 letters.
 A script that goes over them, or has an error, is switched off with the reason on its page. Nobody else's plugin or game is touched.
+
+## API 3 presentation extensions
+
+API 2 packages remain supported. API 3 adds the following generic capabilities;
+the bundled `modern-ui` uses them to port the competitive client.
+
+### Data files
+
+`font.json` supplies real proportional glyph advances for `font.png` and
+`font_extra.png`: `width`, `height`, `cell_aspect`, and exactly 256 `[offset,
+advance]` pairs. Each atlas has 16 columns and eight rows; dimensions must agree
+with the cell aspect. Width is 256–2048, height 128–2048, offset -2–2 and advance
+0–4. Optional `height_scale` (default 1, range .5–4) and `top_offset` (default 0,
+range -1–1) express the cell height and upward offset in line-height units.
+They allow gutters around the ink without changing the font size or baseline.
+Metrics are validated and cleared when the skin is disabled. These two
+atlases use mipmapped coverage filtering for small text; the original console
+font and saved texture settings retain their existing behaviour.
+
+`sound.json`, including inside a preset, accepts `{"bank":"original"}` or
+`{"bank":"silent"}`. This allows a single sound selector to restore original
+sounds or silence them without fake replacement files.
+
+`style.json` optionally adds `subtitle`, `layout` and `screens`. `screens` maps
+menu IDs to layout overrides and requires a base `layout`. Coordinates use
+-1 to 1, with Y upward. Row spacing is independent of text size.
+
+| Layout field | Default | Allowed range |
+| --- | --- | --- |
+| `left`, `top`, `bottom` | -.55, .60, -.545 | -.95–.3, -.5–.8, -.85–.4; bottom below top |
+| `row_gap`, `group_gap` | .078, .04 | .04–.25, 0–.25 |
+| `text_size`, `primary_size` | .078, .11 | .025–.15, .025–.25 |
+| `title_size`, `title_y` | .0936, .7936 | .03–.3, -.4–.9 |
+| `subtitle_size`, `value_column` | .058, .70 | .025–.10, .15–1.2 |
+| `help_x`, `help_y`, `help_size` | -.95, -.64, .043 | -.95–.3, -.95–.8, .025–.10 |
+| `enter_rate`, `focus_rate`, `enter_offset` | 9, 20, .025 | 1–60, 1–60, 0–.1 |
+
+The main menu's first row can be larger. `pause` addresses the in-game main
+menu. Layout menus have horizontal hit bounds, animated focus, a visible Back
+row while scrolling and numeric entry with Enter/apply and Esc/cancel.
+The native server browser opts into the competitive table presentation when a
+layout is installed; the original browser remains the default without one.
+
+Additional `menus.txt` rows use language keys for labels and help:
+
+```text
+corner plug:my-plugin:profile account_label account_help !game
+p my-plugin sound sound_label sound_help default:modern legacy:legacy off:off
+q my-plugin motion motion_label motion_help
+v my-plugin meter_style meter_label meter_help modern:modern legacy:legacy
+```
+
+`corner` supplies the main-menu account action; the plugin paints its icon.
+`p` chooses one of the plugin's preset groups. `q` and `v` edit a Boolean or
+choice in that plugin's own settings. Initialize their values in `on_load`.
+A plugin cannot target another plugin's settings or presets.
+
+### Script additions
+
+| Permission | Functions/data |
+| --- | --- |
+| `hud` | `draw.time()` monotonic seconds, `draw.scale()` physical pixels per logical pixel, `draw.disc(x,y,r,colour,alpha)`, `draw.lines(buffer,width,colour,alpha,sx,sy,ox,oy)`, `draw.ring(cx,cy,radius,dash,gap,width,colour,alpha)`, `draw.image(file,x,y,w,h,alpha,colour)` optional tint |
+| `hud` + `game` | `draw.resource_gauges(rubber_values,brake_values)` draws the original gauges with optional remaining/maximum labels for the watched rider |
+| `game` | `game.watched()` has the same public resource fields as `game.me()`; both add `id, team`. `game.players()` adds stable player `id` and current cycle `life`. `game.teams()` returns authoritative `name, score, colour` |
+| `menu` | `menu.current()` returns `id, item, label, selected` (1-based), `motion` and `corner`; `menu.preset(group)` reads the current choice; `menu.preset(group,name)` applies an existing own preset only after a user press or settings change |
+| `menu` | `menu.heading(text)`, `menu.gap()` during `on_menu`; `menu.go(page)` and `menu.back()` only after a user press |
+| `menu` + `hud` | `menu.canvas()` during `on_menu` selects custom page rendering; `menu.region(row,x,y,w,h)` during `on_frame_menu` registers a positive hit region for an existing 1-based row of the currently open own page |
+| `web` | `web.form(url,fields,callback,token)` posts up to 32 bounded string fields as URL-encoded form data; `web.delete(url,callback,token)` uses DELETE. Same host, HTTPS, size and rate limits as GET/POST |
+| `credentials` | `credentials.get(key)`, `credentials.put(key,value)`, `credentials.remove(key)` access only `Retrocycles/plugins/<own-id>/<key>` in Windows Credential Manager. Keys use the settings-key rules; values are at most 2,000 printable ASCII bytes. A separate permission shown before enabling |
+
+`draw.remember(key)` retains one frame's validated drawing and canvas hit regions.
+`draw.recall(key)` appends them and returns true on a cache hit, false otherwise.
+Both require `hud` and a drawing callback. Keys are at most 80 bytes; one saved
+frame per plugin is allowed, and recalled commands count against the normal
+2,000-command and 60-region frame limits. A changed viewport, menu or selection
+misses the cache. Every non-drawing callback invalidates it, including input,
+settings, page rebuilds and HTTP replies. Use it for static personal pages;
+animated content must change its key when its appearance changes.
+
+`draw.lines` takes whitespace-separated `x1 y1 x2 y2` records in one text
+buffer (at most 192,000 bytes). Coordinates must be finite and within ±32768. Every segment
+still counts toward the 2,000-draw limit; batching only reduces script-call
+overhead. Optional `sx,sy,ox,oy` transform its coordinates (defaults 1,1,0,0).
+Cache unchanging buffers between animation samples. `draw.ring` uses the same
+line budget and geometry checks; dash and gap are distances along its circumference.
+
+Canvas rows keep their native button/input actions and keyboard navigation;
+regions provide spatial navigation, mouse interaction and focus. Render text and
+artwork in `on_frame_menu`, using `menu.current().selected` for focus. An input
+row still uses the host's text editor. Keep regions within the viewport.
+
+Credentials must not be copied into settings, logs, URLs or packages. This API
+does not expose game logins or other applications' records.
+
+Packages allow up to 512 files, still at most 8 MB compressed, 32 MB unpacked and
+32 million decoded image pixels. Call, frame, memory and drawing limits are
+unchanged. The default client presentation is restored when the skin is off.
 
 ## Servers
 | What the server sends | |

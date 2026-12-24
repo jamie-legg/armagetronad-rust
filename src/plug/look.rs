@@ -63,10 +63,14 @@ fn menus(b: &[u8]) -> Result<String, String> {
         let ok = !w.is_empty() && w.iter().all(|x| !x.is_empty()) && (w[0] == "=" || inside) && match (w[0], w.len()) {
             ("=", 3) => id(w[1]) && !w[1].starts_with("plug"), ("=", 4) => id(w[1]) && !w[1].starts_with("plug") && number(w[3]).is_some_and(|x| x.abs() <= 1.0),
             (">", 3) => id(w[1]), ("gap", 1) => true,
+            ("corner", 4) => w[1].strip_prefix("plug:").and_then(|p| p.split_once(':')).is_some_and(|(a, b)| id_ok(a) && key_ok(b)),
             ("!", 4) => DO.contains(&w[1]) || w[1].strip_prefix("looks:").is_some_and(id_ok) || w[1].strip_prefix("plug:").is_some_and(|p| { let (a, b) = p.split_once(':').unwrap_or((p, "")); id_ok(a) && (b.is_empty() || key_ok(b)) }),
             ("t", 4) => set(w[1]), ("c", 4) => w[1].starts_with("COLOR_") && set(w[1]), ("w", 4) => w[1] == "WINDOW_SIZE",
             ("x" | "C", 5) => set(w[1]) && w[2].parse::<usize>().is_ok_and(|n| (1..=1000).contains(&n)),
             ("i" | "r", 7) => set(w[1]) && matches!((number(w[2]), number(w[3]), number(w[4])), (Some(a), Some(b), Some(s)) if a < b && s > 0.0),
+            ("q", 5) => id_ok(w[1]) && key_ok(w[2]),
+            ("v", 6..=45) => id_ok(w[1]) && key_ok(w[2]) && w[5..].iter().all(|x| x.split_once(':').is_some_and(|(v,k)| key_ok(v) && key_ok(k))),
+            ("p", 6..=45) => id_ok(w[1]) && key_ok(w[2]) && w[5..].iter().all(|x| x.split_once(':').is_some_and(|(v, k)| key_ok(v) && key_ok(k))),
             ("s", 5..=60) => set(w[1]) && w[4..].iter().all(|x| x.split_once(':').is_some_and(|(a, b)| !a.is_empty() && !b.is_empty())),
             _ => false,
         };
@@ -114,11 +118,17 @@ pub fn apply(l: &mut Look, all: &[&Plugin], cfg: &Cfg, r: &mut Renderer) {
         }
         if let Some(f) = f { now.insert(n.to_string(), f.0); }
     }
+    let bank = find("sound.json");
+    let changed_bank = bank.as_ref().map(|f| &f.0) != l.from.get("sound_bank");
+    let mode = bank.as_ref().and_then(|f| sound_bank(f.1).ok());
     for (i, n) in SOUNDS.iter().enumerate() {
         let f = find(&format!("sound/{n}.wav"));
-        if f.as_ref().map(|f| &f.0) != l.from.get(*n) { audio::skin(i, f.as_ref().and_then(|f| wav(f.1).ok())) }
+        if changed_bank || f.as_ref().map(|f| &f.0) != l.from.get(*n) {
+            audio::skin(i, match mode { Some("original") => None, Some("silent") => Some((vec![0.0; 32], 22050.0)), _ => f.as_ref().and_then(|f| wav(f.1).ok()) })
+        }
         if let Some(f) = f { now.insert(n.to_string(), f.0); }
     }
+    if let Some(bank) = bank { now.insert("sound_bank".into(), bank.0); }
     for (i, n) in arena::MODELS.iter().enumerate() {
         let f = [".obj", ".mod"].iter().find_map(|e| find(&format!("models/{n}{e}")));
         if f.as_ref().map(|f| &f.0) != l.from.get(&format!("model {n}")) { r.shape(i, f.as_ref().and_then(|f| arena::shape(i, &f.0, f.1).ok())) }
@@ -131,10 +141,13 @@ pub fn apply(l: &mut Look, all: &[&Plugin], cfg: &Cfg, r: &mut Renderer) {
     for p in all {
         if let Some(b) = p.files.get("language.txt") { words.extend(language(b).unwrap_or_default()) }
         if let Some(b) = p.files.get("menus.txt") { table += &menus(b).unwrap_or_default() }
-        for n in std::iter::once("style.json".to_string()).chain(p.chosen(cfg).into_iter().map(|c| format!("presets/{c}/style.json"))) { if let Some(s) = p.files.get(&n).and_then(|b| super::pack::style(b).ok()) { for (k, c) in s.colors { style.colors.retain(|x| x.0 != k); style.colors.push((k, c)) } style.mouse = s.mouse.or(style.mouse); style.left = s.left.or(style.left); style.proportional = s.proportional.or(style.proportional); style.rows = s.rows.or(style.rows); style.lower = s.lower.or(style.lower); style.sliders = s.sliders.or(style.sliders); style.heading = s.heading.or(style.heading); style.edge = s.edge.or(style.edge); } }
+        for n in std::iter::once("style.json".to_string()).chain(p.chosen(cfg).into_iter().map(|c| format!("presets/{c}/style.json"))) { if let Some(s) = p.files.get(&n).and_then(|b| super::pack::style(b).ok()) { for (k, c) in s.colors { style.colors.retain(|x| x.0 != k); style.colors.push((k, c)) } style.mouse = s.mouse.or(style.mouse); style.left = s.left.or(style.left); style.proportional = s.proportional.or(style.proportional); style.rows = s.rows.or(style.rows); style.lower = s.lower.or(style.lower); style.sliders = s.sliders.or(style.sliders); style.heading = s.heading.or(style.heading); style.edge = s.edge.or(style.edge); style.layout = s.layout.or(style.layout); style.screens.extend(s.screens); style.subtitle = s.subtitle.or(style.subtitle); } }
     }
     // the letters' widths come from the pictures of the font that counts now
     crate::text::proportional(if style.proportional == Some(true) { r.fonts([0, 1].map(|i| find(&format!("textures/{}.png", PICTURES[i])).and_then(|f| png(f.1).ok()))) } else { None });
+    let metrics = if style.proportional == Some(true) { find("font.json").and_then(|f| font_metrics(f.1).ok()) } else { None };
+    r.font_sampling(metrics.is_some());
+    crate::text::font_metrics(metrics);
     let own = words.is_empty() && table.is_empty() && style == Style::default();
     if own && l.own { return }
     l.own = own;

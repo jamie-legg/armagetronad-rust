@@ -23,7 +23,7 @@ pub struct Renderer {
     v: Vec<f32>, cmd: Vec<Cmd>, pub mode: Mode, pub size: (i32, i32), off: u32, filter: [i32; 4], plug: HashMap<(String, String), u32>,
     pub models: [Model; 3],
     /// what a plugin says about the arena; where the camera is; letters over a pale ground are dark
-    pub arena: Option<std::rc::Rc<Arena>>, pub eye: V2, pub ink: bool,
+    pub arena: Option<std::rc::Rc<Arena>>, pub eye: V2, pub ink: bool, smooth_font: bool,
 }
 /// The pictures, and whether each repeats sideways and upwards.
 static PICTURES: [(T, &[u8], bool, bool); 11] = [
@@ -83,7 +83,7 @@ impl Renderer {
             let get = |b: &[u8]| tex::decode(b).ok_or("Windows could not decode the game's pictures.".to_string());
             let art = [get(ART[0])?, get(ART[1])?];
             let r = Renderer { gl, u_m, tex, cyc: HashMap::new(), art, v: vec![], cmd: vec![], mode: Mode { tex: 0, add: false, test: false, write: false, near: false, line: false, world: false }, size: (1, 1), off: 0, filter: [0; 4], plug: HashMap::new(),
-                models: SHAPES.map(|m| model(m).unwrap_or_default()), arena: None, eye: V2::default(), ink: false };
+                models: SHAPES.map(|m| model(m).unwrap_or_default()), arena: None, eye: V2::default(), ink: false, smooth_font: false };
             r.upload(tex[0], &(1, 1, vec![255; 4]), true, true);
             for (t, b, s, v) in PICTURES { r.upload(tex[t as usize], &get(b)?, s, v) }
             Ok(r)
@@ -124,6 +124,13 @@ impl Renderer {
         self.filter = f;
         self.cyc.clear();
         for i in 1..12 { self.set_filter(self.tex[i], f[GROUP[i]]) }
+        self.font_sampling(self.smooth_font);
+    }
+    /// Downsample a metrics-based atlas with coverage filtering; the stock
+    /// console font and the player's saved texture settings remain independent.
+    pub fn font_sampling(&mut self, smooth: bool) {
+        self.smooth_font = smooth;
+        for i in [T::Font, T::FontX] { self.set_filter(self.tex[i as usize], if smooth { 0x2703 } else { self.filter[3] }); }
     }
     fn set_filter(&self, t: u32, f: i32) {
         let f = if f < 0x2600 { 0x2601 } else { f };

@@ -1,0 +1,6 @@
+{
+  "source": "hitmarker.wav (user supplied)",
+  "source_sha256": "deeca102fe5323b5cc4bb78cdcb525f6613a0863dfd6c9e5d091fa9ab3dd25e2",
+  "pcm_sha256": "897e6a4751fcc032e902000247ae4c76cdfa63cd554e971ab090d6aa0d171183",
+  "note": "User-supplied kill cue; RIFF metadata removed for SDL 1.2 compatibility, PCM bytes unchanged."
+}

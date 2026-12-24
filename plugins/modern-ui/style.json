@@ -15,18 +15,23 @@
   "edge": 0.22,
   "layout": {
     "bottom": -0.645,
-    "help_y": -0.74
+    "help_y": -0.74,
+    "text_size": 0.0975,
+    "primary_size": 0.1375,
+    "title_size": 0.117,
+    "help_size": 0.05375
   },
   "screens": {
     "main": {
       "left": -0.78,
       "top": 0.09,
       "bottom": -0.495,
-      "text_size": 0.065,
+      "text_size": 0.08125,
       "title_size": 0.215,
       "title_y": 0.48,
       "help_x": -0.78,
-      "help_y": -0.8
+      "help_y": -0.8,
+      "primary_size": 0.1375
     },
     "pause": {
       "left": -0.44,
@@ -72,8 +77,8 @@
       "left": -0.78,
       "top": 0.43,
       "bottom": -0.665,
-      "text_size": 0.078,
-      "title_size": 0.0936,
+      "text_size": 0.0975,
+      "title_size": 0.117,
       "title_y": 0.6236,
       "help_y": -0.76
     },
@@ -81,8 +86,8 @@
       "left": -0.78,
       "top": 0.43,
       "bottom": -0.665,
-      "text_size": 0.078,
-      "title_size": 0.0936,
+      "text_size": 0.0975,
+      "title_size": 0.117,
       "title_y": 0.6236,
       "help_y": -0.76
     },
@@ -97,7 +102,7 @@
       "top": 0.64,
       "bottom": -0.705,
       "title_y": 0.8336,
-      "text_size": 0.078,
+      "text_size": 0.0975,
       "plain": true,
       "help_y": -0.8
     },

@@ -72,7 +72,7 @@ Choosing another preset, or switching the plugin off, brings the player's own se
 | `id` | 2 to 40 of `a-z`, `0-9`, `-`; the folder's or file's name |
 | `name`, `author`, `licence`, `summary` | what players see; all needed |
 | `version` | three numbers, `"1.0.0"` |
-| `api` | `2`, `3` or `4`; use the version required by the extensions below |
+| `api` | `2`, `3`, `4` or `5`; use the version required by the extensions below |
 | `permissions` | what the script uses, from the list below. Players see them before they switch it on |
 | `hosts` | the sites it talks to, with the permission `web` |
 | `needs` | plugins that have to be on too: `["other-plugin 1.2.0"]`, that version or newer |
@@ -271,3 +271,29 @@ client's glass wall. Disabling a plugin retains the normal undo safeguards.
 The Windows host requests per-monitor DPI awareness, with a fallback for older
 systems. Physical Windows DPI, driver performance and input/audio feel still
 need target-machine acceptance; a Wine capture does not establish those.
+
+## API 5 scoreboard and sound presentation
+
+API 2–4 packages remain supported. A package using these extensions must declare
+`"api": 5` so an earlier executable rejects it before trying to run it.
+
+`game.scoreboard()` (game permission) returns the current native score table as
+`{players = {...}, teams = {...}}`. Player rows include `id`, `team_id`, `name`,
+`colour`, `score`, `ping` (milliseconds), `alive`, `active` and `own`. Team rows
+include `id`, `name`, `colour` and `score`. Away players are included. Team IDs,
+not display names, identify membership. This is a snapshot of the currently
+synced scores, not a ledger of events since the plugin started. It has no kill
+or death totals. Existing `game.players()` behaviour is unchanged.
+
+`draw.replace("explosions", true)` (hud permission) suppresses the visible
+explosion geometry while the plugin runs. It does not alter deaths, wall holes,
+physics, audio or stored settings. Passing false, stopping or disabling the
+plugin restores the original rendering preference.
+
+`sound.json` may select `"bank": "plugin"` to use its WAV files, in addition to
+`original` and `silent`. Optional `game_gain` and `watched_turn_gain` numbers
+(default 1, range 0–4) control positional game volume and the watched rider's
+turn feedback. The turn gain is applied before the existing per-ear limit; game
+gain is applied during mixing. Menu and explicit sound.play feedback are not
+scaled by game_gain. Removing the bank restores unity gain. Preset sound banks
+replace these values, so original/silent presets retain their default behaviour.

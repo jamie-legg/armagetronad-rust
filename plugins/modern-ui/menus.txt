@@ -66,6 +66,7 @@ r CAMERA_CUSTOM_PITCH -1.5 .5 .01 mui_pitch mui_pitch_help
 r .CAMERA_SMOOTHING_MS 10 1000 10 mui_turn mui_turn_help
 i START_FOV_1 30 160 1 mui_fov mui_fov_help
 t AXES_INDICATOR mui_axes mui_axes_help
+t HUD_MAP mui_map mui_map_help
 gap
 > hud mui_hud_help
 gap

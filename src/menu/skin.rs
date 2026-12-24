@@ -157,14 +157,19 @@ mod tests {
     }
     impl Drop for Skin { fn drop(&mut self) { dress(&Default::default()); lay(""); } }
     #[test]
-    fn competitive_home_uses_the_reference_coordinates_and_a_larger_primary_row() {
+    fn aesthetics_home_keeps_a_larger_primary_row_in_both_font_modes() {
         let _skin = Skin::new(); let cfg = Cfg::new(); let mut ui = Ui::default(); ui.enter("main", &cfg);
         let m = &mut ui.stack[0]; m.scroll(1.0);
         assert!((m.y(0) - 0.09).abs() < 1e-6);
-        assert!((m.y(1) - (0.09 - 0.11)).abs() < 1e-6);
         let l = layout("main").unwrap();
+        assert!((m.y(1) - (0.09 - l.primary_size)).abs() < 1e-6);
+        assert!(l.primary_size > l.text_size * 1.6);
         assert_eq!((l.left, l.title_y, l.title_size), (-0.78, 0.48, 0.215));
         assert!(Menu::build("mui_settings", &cfg, false, false).items.iter().any(|i| i.kind.name() == "plugins"));
+        let small=crate::plug::pack::style(include_bytes!("../../plugins/modern-ui/presets/font.small/style.json")).unwrap();
+        dress(&small);let l=layout("main").unwrap();
+        assert!(l.primary_size > l.text_size * 1.6);
+        assert!(layout("camera").unwrap().text_size < 0.0975);
     }
     #[test]
     fn source_settings_and_pause_have_no_added_competitive_or_plugin_actions() {

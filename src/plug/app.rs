@@ -116,6 +116,7 @@ impl App {
         if let Some(g) = &self.game {
             let (w, name) = (g.world(), |n: &str| text::plain(n));
             s.time = Some(g.now());
+            s.scoreboard = self.rows.clone();
             s.teams = self.rows.1.iter().map(|t| Team { name: name(&t.name), score: t.score, color: t.color }).collect();
             s.watched = w.cyc.iter().find(|c| c.id == self.watch).map(|c| Me { id: c.player, team: self.rows.1.iter().find(|t| t.id == c.team).map_or(String::new(), |t| name(&t.name)), name: name(&c.name), ping: match g { Game::N(n) => n.players.get(&c.player).map_or(0.0, |p| (p.ping * 1000.0).round()), _ => 0.0 }, alive: c.alive, speed: c.speed(), rubber_max: w.set.rubber, rubber: (c.rubber / w.set.rubber.max(0.01)).clamp(0.0, 1.0), brakes: c.brake_res.clamp(0.0, 1.0), ..Default::default() });
             let own = g.me().and_then(|i| w.cyc.get(i)).filter(|c| c.alive);

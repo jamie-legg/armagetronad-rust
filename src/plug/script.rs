@@ -41,15 +41,16 @@ pub struct Cycle { pub name: String, pub own: bool, pub alive: bool, pub x: f64,
 pub struct Team { pub name: String, pub color: [f32; 3], pub score: i32 }
 /// What scripts can see of the game, taken once a frame.
 #[derive(Clone, Default)]
-pub struct Snap { pub time: Option<f64>, pub watched: Option<Me>, pub teams: Vec<Team>, pub me: Option<Me>, pub players: Vec<Player>, pub fps: u32, pub address: Option<String>, pub ticket: String, pub cycles: Option<Vec<Cycle>>, pub width: f32, pub running: Vec<String>, pub fastest: (f64, String), pub shows: Vec<&'static str>, pub scores: bool, pub presets: BTreeMap<String, String>, pub clock: f64, pub gauges: [(f64, f64, f64); 2], pub scale: f32, pub menu: String, pub selection_text: String, pub selection: String, pub motion: bool, pub selected: usize, pub corner: bool, pub loading: bool }
+pub struct Snap { pub scoreboard: (Vec<crate::hud::Row>, Vec<crate::hud::TeamRow>), pub time: Option<f64>, pub watched: Option<Me>, pub teams: Vec<Team>, pub me: Option<Me>, pub players: Vec<Player>, pub fps: u32, pub address: Option<String>, pub ticket: String, pub cycles: Option<Vec<Cycle>>, pub width: f32, pub running: Vec<String>, pub fastest: (f64, String), pub shows: Vec<&'static str>, pub scores: bool, pub presets: BTreeMap<String, String>, pub clock: f64, pub gauges: [(f64, f64, f64); 2], pub scale: f32, pub menu: String, pub selection_text: String, pub selection: String, pub motion: bool, pub selected: usize, pub corner: bool, pub loading: bool }
 #[derive(Default)]
 pub struct Host { pub info: Info, pub files: Rc<Files>, pub at: At, pub snap: Rc<Snap>, pub settings: BTreeMap<String, Json>, pub changed: bool, pub draw: Vec<Draw>, pub regions: Vec<(usize, [f32; 4])>, pub rows: Vec<Row>, pub asks: Vec<Ask>, pub replaces: std::collections::BTreeSet<String>, answer: Vec<u8>, line_cache: std::collections::VecDeque<(String, Rc<Vec<[f32; 4]>>)>, ring_cache: Option<([f64;5], Rc<Vec<[f32;4]>>)>, frame_cache: Option<FrameCache> }
 struct FrameCache { key: String, menu: String, selected: usize, width: f32, scale: f32, draw: Vec<Draw>, regions: Vec<(usize, [f32; 4])> }
 
 #[derive(Clone, Copy, PartialEq)]
 #[repr(i32)]
-enum F { Log, Has, Encode, Decode, Width, Height, Text, TextWidth, Rect, Line, Image, Time, Me, Players, Fps, Get, Set, MText, MButton, MPage, MToggle, MNumber, MChoice, MInput, MKey, Refresh, Play, WGet, WPost, WOpen, Address, Ticket, Join, Cycles, Replace, Fastest, Shows, Scores, Clock, Ink, DrawTime, Scale, Current, Disc, Preset, Heading, Gap, Teams, Watched, Canvas, Region, Go, Back, WForm, WDelete, SecretGet, SecretPut, SecretRemove, ResourceGauges, Lines, Ring, Recall, Remember }
-const API_LIST: [(&str, &str, F, &str); 63] = [
+enum F { Log, Has, Encode, Decode, Width, Height, Text, TextWidth, Rect, Line, Image, Time, Me, Players, Fps, Get, Set, MText, MButton, MPage, MToggle, MNumber, MChoice, MInput, MKey, Refresh, Play, WGet, WPost, WOpen, Address, Ticket, Join, Cycles, Replace, Fastest, Shows, Scores, Clock, Ink, DrawTime, Scale, Current, Disc, Preset, Heading, Gap, Teams, Watched, Canvas, Region, Go, Back, WForm, WDelete, SecretGet, SecretPut, SecretRemove, ResourceGauges, Lines, Ring, Recall, Remember, Scoreboard }
+const API_LIST: [(&str, &str, F, &str); 64] = [
+    ("game", "scoreboard", F::Scoreboard, "game"),
     ("draw", "recall", F::Recall, "hud"), ("draw", "remember", F::Remember, "hud"),
     ("draw", "ring", F::Ring, "hud"),
     ("draw", "lines", F::Lines, "hud"),
@@ -282,7 +283,35 @@ impl Host {
                 if m.alive { for (k, v) in [("speed", m.speed), ("rubber", m.rubber), ("rubber_max", m.rubber_max), ("brakes", m.brakes)] { o.field(k, |o| o.num(v)); } }
             },
             F::Players => { o.op(b'{'); for p in &snap.players { o.op(b'{').field("id", |o| o.num(p.id as f64)).field("life", |o| o.num(p.life as f64)).field("name", |o| o.str(&p.name)).field("team", |o| o.str(&p.team)).field("score", |o| o.num(p.score as f64)).field("alive", |o| o.bool(p.alive)).field("own", |o| o.bool(p.own)).field("ping", |o| o.num(p.ping)).field("colour", |o| o.str(&crate::text::hex(p.color).replace("0x", "#"))).op(b'+'); } }
-            F::Replace => { let s = a.line(0, 20)?; if s != "hud" && s != "scores" { return Err("only \"hud\" and \"scores\" can be replaced".into()) } if a.kind(1) == 1 && a.0[1].n == 0.0 { self.replaces.remove(&s); } else { self.replaces.insert(s); } }
+            F::Scoreboard => {
+                // This is the native score table's current state, including away
+                // players. Names are labels; numeric IDs determine membership.
+                o.op(b'{').field("players", |o| {
+                    o.op(b'{');
+                    for p in &snap.scoreboard.0 {
+                        o.op(b'{').field("id", |o| o.num(p.id as f64))
+                            .field("team_id", |o| o.num(p.team as f64))
+                            .field("name", |o| o.str(&crate::text::plain(&p.name)))
+                            .field("colour", |o| o.str(&crate::text::hex(p.color).replace("0x", "#")))
+                            .field("score", |o| o.num(p.score as f64))
+                            .field("ping", |o| o.num((p.ping * 1000.0).round()))
+                            .field("alive", |o| o.bool(p.alive))
+                            .field("active", |o| o.bool(p.active))
+                            .field("own", |o| o.bool(p.me)).op(b'+');
+                    }
+                    o
+                }).field("teams", |o| {
+                    o.op(b'{');
+                    for t in &snap.scoreboard.1 {
+                        o.op(b'{').field("id", |o| o.num(t.id as f64))
+                            .field("name", |o| o.str(&crate::text::plain(&t.name)))
+                            .field("score", |o| o.num(t.score as f64))
+                            .field("colour", |o| o.str(&crate::text::hex(t.color).replace("0x", "#"))).op(b'+');
+                    }
+                    o
+                });
+            }
+            F::Replace => { let s = a.line(0, 20)?; if !["hud", "scores", "explosions"].contains(&s.as_str()) { return Err("only hud, scores and explosions can be replaced".into()) } if a.kind(1) == 1 && a.0[1].n == 0.0 { self.replaces.remove(&s); } else { self.replaces.insert(s); } }
             F::Fastest => if snap.fastest.0 > 0.0 { o.op(b'{').field("name", |o| o.str(&snap.fastest.1)).field("speed", |o| o.num(snap.fastest.0)); }
             F::Shows => { let s = a.line(0, 20)?.to_uppercase(); o.bool(snap.shows.contains(&&*s)); }
             F::Ink => { o.bool(INK.load(std::sync::atomic::Ordering::Relaxed)); }

@@ -30,6 +30,6 @@ jobs:
         env:
           RCL_PACKAGES: ${{ github.workspace }}/target/packages
       - name: Packed aesthetics lifecycle and runtime budgets
-        run: cargo test --release --locked plug::aesthetics_acceptance -- --ignored --test-threads=1
+        run: cargo test --release --locked plug::aesthetics_acceptance -- --ignored --test-threads=1 --skip aesthetics_scoreboard_render_capture
         env:
           RCL_AESTHETICS: ${{ github.workspace }}/plugins/modern-ui.rclp

@@ -8,7 +8,10 @@ combined competitive plugin over this directory. The reference client is
 
 Keep source assets, typography, layout, motion, galleries and three sound modes.
 No account/profile/leaderboard/queue routes or web access in modern-ui. Plugin
-management belongs in settings outside games, never in the pause menu. API 4
+management belongs in settings outside games, never in the pause menu. API 5
 is required; do not advertise compatibility with older executables. Keep the
 unmodified stock appearance when the plugin is disabled. Test packaged files,
 actual screens, live preference changes and frame budgets before publishing.
+
+0.4.1 includes the source scoreboard without K/D, no visual explosions, larger
+menu typography, modern sound balance and the camera minimap toggle.

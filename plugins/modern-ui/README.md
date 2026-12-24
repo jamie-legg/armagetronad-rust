@@ -1,4 +1,4 @@
-# Retrocycles Aesthetics 0.4.0
+# Retrocycles Aesthetics 0.4.1
 
 The appearance of Ellis's current [Retrocycles client](https://github.com/37715/retrocycles),
 without its account, profile, leaderboard, dashboard or queue features.
@@ -6,12 +6,12 @@ The plugin ID is `modern-ui`.
 
 ## Install and test
 
-This version requires the **API 4 companion Rust client**. The stock API 2 client
-and the earlier `a5d7c3d` API 3 preview cannot render this package. They must not
+This version requires the **API 5 companion Rust client**. The stock API 2 client
+and the earlier API 3/4 previews cannot render this package. They must not
 be used to assess it. The older 0.3.0 and 0.3.1 packages were rejected adaptations.
 
-- [Windows test bundle](https://github.com/jamie-legg/rcl-plugins/releases/download/modern-ui-v0.4.0/Retrocycles-Aesthetics-0.4.0-windows-x86_64.zip): extract into a new folder and run `rcl.exe`. The package is included and enabled.
-- [Plugin only: modern-ui.rclp](https://github.com/jamie-legg/rcl-plugins/releases/download/modern-ui-v0.4.0/modern-ui.rclp): place in `plugins/` beside an API 4 `rcl.exe`.
+- [Windows test bundle](https://github.com/jamie-legg/rcl-plugins/releases/download/modern-ui-v0.4.1/Retrocycles-Aesthetics-0.4.1-windows-x86_64.zip): extract into a new folder and run `rcl.exe`. The package is included and enabled.
+- [Plugin only: modern-ui.rclp](https://github.com/jamie-legg/rcl-plugins/releases/download/modern-ui-v0.4.1/modern-ui.rclp): place in `plugins/` beside an API 5 `rcl.exe`.
 
 With the skin enabled, plugin management is under **Settings → Plugins**, outside
 games. Back and Escape close the current menu and keep the plugin installed.
@@ -49,7 +49,7 @@ verified on 2026-12-24. Its tree is identical to the previous `8a573fb0` checkou
 remains separate under `prototypes/rcl-competitive`.
 
 This is a test release, not a claim of complete client parity. The Rust client's
-match scoreboard and console retain their native layout with the new font. The
+console retains its native layout with the new font. The
 C++ Steam/settings import wizard is not ported. Physical Windows display/DPI,
 audio output and mouse feel require testing on the target machine; Wine captures
 and native functional tests are recorded separately.
@@ -66,3 +66,26 @@ python tools/rclp.py pack plugins/modern-ui dist
 
 The native `--plugin-check` is authoritative for asset validation. The companion
 host source is in [jamie-legg/armagetronad-rust](https://github.com/jamie-legg/armagetronad-rust/tree/ellis/aesthetics-parity).
+
+## Changes in 0.4.1
+
+- The source scoreboard replaces the native table, using current server scores,
+  team IDs, team colours, ping and player states. Kills/deaths are omitted: the
+  protocol does not provide complete match death totals when joining late, and
+  points cannot safely be converted into kills across server scoring rules.
+- Visual explosions are suppressed while the plugin runs. This does not change
+  the simulation, wall holes or server scoring, or overwrite EXPLOSION in user.cfg.
+- Menu text is 25% larger than 0.4.0. The main play label keeps its larger size
+  in both normal and small font modes; compact row spacing is retained.
+- Modern game audio gains 6 dB relative to unchanged menu feedback. The source
+  client's fourfold watched-rider turn gain is restored before spatial limiting.
+  Legacy and off remain available, and source WAV assets are unchanged.
+- Settings → Visuals → Camera setup includes a saved, live minimap toggle.
+  Server restrictions on minimaps still apply.
+
+For an existing 0.4.0 installation, close the game and replace both rcl.exe and
+plugins/modern-ui.rclp from the new bundle. Keep your existing user.cfg and other
+settings files. For a friend, send the full bundle and extract into a new folder;
+no compiler, libraries or manual host patches are needed to run it.
+
+See [0.4.1 validation](https://github.com/jamie-legg/rcl-plugins/blob/ellis/aesthetics-plugin/docs/aesthetics-0.4.1-validation.md).

@@ -2,7 +2,7 @@
 use super::json::Json;
 use std::collections::BTreeMap;
 
-pub const API: f64 = 4.0;
+pub const API: f64 = 5.0;
 const MOST_FILES: usize = 512;
 const MOST_PACKED: usize = 8_000_000;
 const MOST_UNPACKED: usize = 32_000_000;
@@ -242,7 +242,7 @@ pub fn wants(s: &str) -> Vec<(String, String)> { s.split(',').filter_map(|w| { l
 pub fn info(f: &Files, id: &str) -> R<Info> {
     let j = f.get("plugin.json").filter(|b| b.len() <= 16000).and_then(|b| Json::parse(b)).filter(|j| matches!(j, Json::Obj(_))).ok_or("its plugin.json is missing or cannot be read")?;
     if !id_ok(id) || j.get("id").str() != id { return Err("its id is not allowed, or not the file's name".into()) }
-    if ![Json::Num(API), Json::Num(3.0), Json::Num(2.0)].contains(j.get("api")) { return Err("it was made for another version of the client".into()) }
+    if ![Json::Num(API), Json::Num(4.0), Json::Num(3.0), Json::Num(2.0)].contains(j.get("api")) { return Err("it was made for another version of the client".into()) }
     let mut o = Info { id: id.into(), version: j.get("version").str().into(), ..Default::default() };
     if version(&o.version).is_none() { return Err("its version is not three plain numbers".into()) }
     for (k, most, to) in [("name", 40, &mut o.name), ("author", 80, &mut o.author), ("licence", 80, &mut o.licence), ("summary", 160, &mut o.summary)] {
@@ -282,9 +282,17 @@ pub fn native_font(b: &[u8]) -> R<String> {
     if !path.starts_with("fonts/") || !path.ends_with(".ttf") || !name_ok(path) {return Err("native font must name a TTF inside fonts/".into())}
     Ok(path.into())
 }
-pub fn sound_bank(b: &[u8]) -> R<&'static str> {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SoundBank { pub kind: &'static str, pub game_gain: f32, pub watched_turn_gain: f64 }
+pub fn sound_bank(b: &[u8]) -> R<SoundBank> {
     let j = Json::parse(b).ok_or("invalid sound bank")?;
-    match j.get("bank").str() { "original" => Ok("original"), "silent" => Ok("silent"), _ => Err("sound bank must be original or silent".into()) }
+    let kind = match j.get("bank").str() { "original" => "original", "silent" => "silent", "plugin" => "plugin", _ => return Err("sound bank must be original, silent or plugin".into()) };
+    let gain = |name| match j.get(name) {
+        Json::Null => Ok(1.0),
+        Json::Num(n) if n.is_finite() && (0.0..=4.0).contains(n) => Ok(*n),
+        _ => Err(format!("{name} must be between 0 and 4")),
+    };
+    Ok(SoundBank { kind, game_gain: gain("game_gain")? as f32, watched_turn_gain: gain("watched_turn_gain")? })
 }
 /// Optional advances exported from the source font, not guessed from its ink.
 pub struct FontMetrics { pub glyphs: Box<[(f32, f32); 256]>, pub aspect: f32, pub size: (f32, f32), pub height_scale: f32, pub top_offset: f32 }
@@ -400,8 +408,10 @@ mod tests {
             text.replace("2048", "2049"), text.replace("\"glyphs\":[", "\"glyphs\":[[0,99],"), "{}".into()] {
             assert!(font_metrics(bad.as_bytes()).is_err());
         }
-        assert_eq!(sound_bank(br#"{"bank":"original"}"#).unwrap(), "original");
-        assert_eq!(sound_bank(br#"{"bank":"silent"}"#).unwrap(), "silent");
+        assert_eq!(sound_bank(br#"{"bank":"original"}"#).unwrap().kind, "original");
+        assert_eq!(sound_bank(br#"{"bank":"silent"}"#).unwrap().kind, "silent");
+        assert_eq!(sound_bank(br#"{"bank":"plugin","game_gain":2,"watched_turn_gain":4}"#).unwrap(), SoundBank { kind: "plugin", game_gain: 2.0, watched_turn_gain: 4.0 });
+        for bad in [r#"{"bank":"plugin","game_gain":5}"#, r#"{"bank":"plugin","watched_turn_gain":-1}"#, r#"{"bank":"plugin","game_gain":"2"}"#] { assert!(sound_bank(bad.as_bytes()).is_err()); }
         for bad in [r#"{"bank":"unknown"}"#, r#"{"bank":0}"#, "{}", "[]"] { assert!(sound_bank(bad.as_bytes()).is_err()); }
     }
     #[test] fn pictures_read_as_windows_reads_them() {

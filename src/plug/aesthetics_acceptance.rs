@@ -1,6 +1,4 @@
-//! Packed API 4 lifecycle, real replay-time and gameplay acceptance tests.
-//! Add `#[cfg(test)] mod aesthetics_acceptance;` to src/plug/mod.rs in a test
-//! checkout and copy this file to src/plug/aesthetics_acceptance.rs.
+//! Packed aesthetics lifecycle, scoreboard, real replay-time and gameplay tests.
 use super::*;
 const MENU: Place = Place { game: false, online: false, level: 2, between: true };
 
@@ -43,9 +41,11 @@ fn aesthetics_exit_disable_and_reenable_keep_the_plugin() {
     assert!(!p.runs("modern-ui") && p.find("modern-ui").is_some());
     assert!(dir.join("modern-ui.rclp").exists());
     assert!(p.all[i].host.replaces.is_empty());
+    assert!(!p.replaces("explosions") && cfg.b("EXPLOSION"), "disabling restores the player's effect setting");
     p.switch("modern-ui", true, &mut cfg);
     p.settle(MENU);
     assert!(p.runs("modern-ui"));
+    assert!(p.replaces("explosions") && cfg.b("EXPLOSION"), "effect suppression does not rewrite settings");
     p.quit();
     drop(p);
     let mut p = Plugins::at(dir.clone(), &cfg);
@@ -82,8 +82,102 @@ fn aesthetics_menu_animation_and_gameplay_stay_within_host_limits() {
         assert!(p.draw(c"on_frame_menu").is_empty());
         p.frame();
     }
-    assert!(!p.replaces("scores"), "native team and match scores remain authoritative");
+    assert!(p.replaces("scores"), "the plugin draws the authoritative score snapshot");
+    assert!(p.replaces("explosions"));
     assert!(p.runs("modern-ui"), "{}", p.all[0].why);
     p.quit();
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn standings() -> (Vec<crate::hud::Row>, Vec<crate::hud::TeamRow>) {
+    use crate::hud::{Row, TeamRow};
+    let teams = [("Team purple",1730,[10.0,3.0,15.0]), ("Team orange",1550,[15.0,7.0,0.0]),
+        ("Team ugly",1760,[5.0,10.0,7.0]), ("Team gold",2060,[15.0,13.0,0.0]), ("Team blue",-10,[2.0,7.0,15.0])]
+        .into_iter().enumerate().map(|(i,(name,score,color))| TeamRow { id:i as u16+1, name:name.into(), score, color:color.map(|c|c/15.0) }).collect();
+    let players = [("olive",780,4), ("maGiFl",710,3), ("ellis",550,1), ("Googol",510,1),
+        ("GooSeD",510,2), ("Toasty",240,3), ("Kane",220,2), ("reserve",0,5)]
+        .into_iter().enumerate().map(|(i,(name,score,team))| Row { id:i as u16+1, name:name.into(), score, team,
+            color:[1.0,0.0,1.0], ping:0.020+i as f64*0.010, alive:i==0, active:i!=7, me:i==0, ..Default::default() }).collect();
+    (players,teams)
+}
+fn board_text(p: &mut Plugins) -> Vec<(String, f32, f32, [f32;4])> {
+    let drawings=p.draw(c"on_frame_hud");
+    assert!(p.runs("modern-ui"), "{}",p.all[0].why);
+    p.frame();
+    drawings.into_iter().flat_map(|(_,_,draws)|draws).filter_map(|d| match d {
+        Draw::Text(x,y,_,s,c)=>Some((s,x,y,c)),_=>None
+    }).collect()
+}
+
+#[test]
+#[ignore = "requires a packaged modern-ui.rclp in RCL_AESTHETICS"]
+fn aesthetics_scoreboard_uses_complete_snapshots_without_inferred_kills_or_deaths() {
+    let _one=one();
+    let (mut p,_,dir)=installed("scoreboard");
+    crate::native_font::install("scoreboard-test",Some(&p.all[0].files["fonts/manrope.ttf"]));
+    p.snap=Rc::new(Snap { scoreboard:standings(), scores:true, width:1920.0, scale:1.0, time:Some(240.0), ..Default::default() });
+    // Joining halfway through a match: no earlier on_death or on_round calls.
+    let text=board_text(&mut p);
+    let has=|s:&str| text.iter().any(|t|t.0==s);
+    for s in ["scoreboard","this match","780","2060","away","riding","out","8 riders  /  ping in ms"] {assert!(has(s),"missing {s}");}
+    assert!(!has("kills") && !has("deaths"));
+    let player=text.iter().find(|t|t.0=="olive").unwrap();
+    let gold=text.iter().find(|t|t.0=="Team gold").unwrap();
+    assert_eq!(player.3,gold.3,"rider uses actual team colour, not personal colour");
+    assert!(player.1>gold.1);
+    let order=["Team gold","Team ugly","Team purple","Team orange","Team blue"].map(|n|text.iter().find(|t|t.0==n).unwrap().2);
+    assert!(order.windows(2).all(|y|y[0]<y[1]),"all five teams ranked vertically");
+
+    // Distinct IDs can have identical display names; membership stays correct.
+    let s=Rc::make_mut(&mut p.snap);
+    s.scoreboard.1[0].name="same name".into(); s.scoreboard.1[3].name="same name".into();
+    s.scoreboard.0[0].team=1; s.scoreboard.0[0].score=-12;
+    let text=board_text(&mut p);
+    let player=text.iter().find(|t|t.0=="olive").unwrap();
+    assert!(player.3[2]>0.99 && player.3[0]<0.70,"team switch matches by ID even with duplicate names");
+    assert!(text.iter().any(|t|t.0=="-12"));
+
+    // Match reset and roster changes replace the table; no accumulated counters.
+    let s=Rc::make_mut(&mut p.snap); s.scoreboard.0.truncate(1); s.scoreboard.0[0].score=0; s.scoreboard.0[0].team=0; s.scoreboard.1.clear();
+    let text=board_text(&mut p);
+    assert!(text.iter().any(|t|t.0=="1 riders  /  ping in ms"));
+    assert!(!text.iter().any(|t|["780","2060","-12","teams","kills","deaths"].contains(&t.0.as_str())));
+    let player=text.iter().find(|t|t.0=="olive").unwrap(); assert_eq!(player.3,[1.0,0.0,1.0,1.0]);
+
+    // Keep the local rider visible below the first 20, even without game.me().
+    let s=Rc::make_mut(&mut p.snap);
+    s.scoreboard.0=(0..25).map(|i|crate::hud::Row {id:i+1,name:format!("rider {i}"),score:25-i as i32,me:i==24,active:true,..Default::default()}).collect();
+    let text=board_text(&mut p);
+    assert!(text.iter().any(|t|t.0=="rider 24"));
+    assert!(!text.iter().any(|t|t.0=="rider 19"));
+    assert!(text.iter().any(|t|t.0=="25 riders  /  ping in ms"));
+    for row in &mut Rc::make_mut(&mut p.snap).scoreboard.0 { row.name=format!("a long player name that must fit the scoreboard {}",row.id); }
+    for frame in 0..240 {
+        if frame % 6 == 0 { Rc::make_mut(&mut p.snap).scoreboard.0[0].ping+=0.001; }
+        board_text(&mut p);
+    }
+    crate::native_font::install("",None);
+    p.quit();std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Optional real OpenGL/DirectWrite capture of the same five-team fixture as
+/// the source client. It is test-only, never a production score substitute.
+#[test]
+#[ignore = "requires RCL_AESTHETICS and RCL_AESTHETICS_CAPTURE_DIR plus a graphics context"]
+fn aesthetics_scoreboard_render_capture() {
+    let _one=one();
+    let Some(out)=std::env::var_os("RCL_AESTHETICS_CAPTURE_DIR") else {return};
+    let out=PathBuf::from(out);std::fs::create_dir_all(&out).unwrap();
+    let (mut p,cfg,dir)=installed("scoreboard-render");
+    for (width,height) in [(800,600),(1280,800),(1920,1080)] {
+        let _window=crate::win::Window::open("Aesthetics scoreboard test",width,height,false).unwrap();
+        let mut r=crate::render::Renderer::new().unwrap();r.size=(width,height);
+        let mut look=super::look::Look::default();super::look::apply(&mut look,&p.running(),&cfg,&mut r);
+        p.snap=Rc::new(Snap {scoreboard:standings(),scores:true,width:1080.0*width as f32/height as f32,scale:height as f32/1080.0,time:Some(240.0),..Default::default()});
+        super::app::plug_draw(&mut p,&mut r,&mut crate::menu::Ui::default(),c"on_frame_hud");
+        let pixels=r.frame(&[0.0;16],true);
+        crate::write_bmp(out.join(format!("scoreboard-{width}x{height}.bmp")).to_str().unwrap(),width,height,&pixels).unwrap();
+        assert!(crate::native_font::enabled() && p.runs("modern-ui"));p.frame();
+    }
+    crate::native_font::install("",None);p.quit();std::fs::remove_dir_all(dir).unwrap();
 }

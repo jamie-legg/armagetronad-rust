@@ -2,6 +2,12 @@
 
 ## 2026-12-24
 
+- **RCL-525:** API 5 supplies the complete native scoreboard snapshot to skins,
+  optional explosion-geometry suppression and separate game/turn sound gains.
+  Aesthetics 0.4.1 uses these for the source scoreboard without uncertain K/D,
+  larger menu text, modern sound balance and a live camera minimap toggle.
+  API 2–4 remain supported. Simulation, packets and input timing are unchanged.
+
 - **RCL-525:** Separate aesthetics from competitive functionality. Add API 4
   DirectWrite typography, source layout/motion and loading presentation, live
   camera/glance preferences, display drafts and independent preset application.

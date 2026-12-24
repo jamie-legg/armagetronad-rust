@@ -669,7 +669,8 @@ impl App {
                 let (l, r) = if inside && k == i { (0.2, 0.2) } else { ear(c.pos, 0.9) };
                 let id = c.id as u32;
                 audio::set(Snd::Engine, id, c.speed() / (30.0 * w.set.speed_mult), l, r);
-                audio::set(Snd::Turn, id, 5.0, l, r);
+                let turn_gain = if k == i { audio::watched_turn_gain() } else { 1.0 };
+                audio::set(Snd::Turn, id, 5.0, l * turn_gain, r * turn_gain);
                 if self.bodies[k].spark > 0.0 && self.cfg.b("SPARKS") { if self.rng.f() < dt * 8.0 { audio::hit(Snd::Spark, id) } audio::set(Snd::Spark, id, 4.0, l * 0.5, r * 0.5) }
             } }
         } else { for e in ev { if let Ev::Crash(p, color) = e { self.bangs.push(Bang { pos: p, t0: now, color }) } } }
@@ -718,7 +719,9 @@ impl App {
                     m = view.m;
                     let hide = if cam.inside() { w.cyc.iter().position(|c| c.id == self.watch) } else { None };
                     let look = Look { cfg: &self.cfg, w, now, me, hide, view: &view, rims: &self.rims.h, bodies: &self.bodies };
-                    r.world_view(&look, zones, &self.bangs);
+                    // Only the visible effect is replaceable. Simulation, wall holes
+                    // and server scoring continue to use the original death events.
+                    r.world_view(&look, zones, if self.plug.replaces("explosions") { &[] } else { &self.bangs });
                     r.ink = ink; r.names(&look, dt, &mut self.seen); r.ink = false;
                     self.con.draw(r, &self.cfg, clock, height, self.ui.typing() || online);
                     if menu { r.rect(-1.0, -1.0, 1.0, 1.0, [0.0, 0.0, 0.0, self.dark]) }
@@ -729,6 +732,7 @@ impl App {
                     // between rounds there is nothing but the console, in its full height
                     self.con.draw(r, &self.cfg, clock, 100, true);
                     if menu { r.rect(-1.0, -1.0, 1.0, 1.0, [0.0, 0.0, 0.0, self.dark]) }
+                    if self.scores && !menu && self.plug.live { plug_draw(&mut self.plug, r, &mut self.ui, c"on_frame_hud") }
                 }
                 if menu && self.plug.live { plug_draw(&mut self.plug, r, &mut self.ui, c"on_frame_menu") }
                 self.ui.draw(r, &self.cfg, clock, dt as f32);

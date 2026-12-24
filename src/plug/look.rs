@@ -120,10 +120,11 @@ pub fn apply(l: &mut Look, all: &[&Plugin], cfg: &Cfg, r: &mut Renderer) {
     let bank = find("sound.json");
     let changed_bank = bank.as_ref().map(|f| &f.0) != l.from.get("sound_bank");
     let mode = bank.as_ref().and_then(|f| sound_bank(f.1).ok());
+    if changed_bank { audio::balance(mode.map_or(1.0, |m| m.game_gain), mode.map_or(1.0, |m| m.watched_turn_gain)); }
     for (i, n) in SOUNDS.iter().enumerate() {
         let f = find(&format!("sound/{n}.wav"));
         if changed_bank || f.as_ref().map(|f| &f.0) != l.from.get(*n) {
-            audio::skin(i, match mode { Some("original") => None, Some("silent") => Some((vec![0.0; 32], 22050.0)), _ => f.as_ref().and_then(|f| wav(f.1).ok()) })
+            audio::skin(i, match mode.map(|m|m.kind) { Some("original") => None, Some("silent") => Some((vec![0.0; 32], 22050.0)), _ => f.as_ref().and_then(|f| wav(f.1).ok()) })
         }
         if let Some(f) = f { now.insert(n.to_string(), f.0); }
     }

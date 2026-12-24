@@ -1,4 +1,4 @@
-//! Competitive browser presentation, enabled only by an installed menu layout.
+//! Source-client browser presentation, enabled only by an installed menu layout.
 use super::*;
 
 const TOP: f32 = 0.445;
@@ -58,7 +58,27 @@ impl Browser {
     }
     pub(super) fn reset_list(&mut self) { self.m.off = 0.0; self.navigated = false; if self.m.sel != 0 { self.m.sel = 1 } }
     fn refresh(&mut self) { if self.now() - self.last_refresh > 2.0 { self.last_refresh = self.now(); self.ask_all(); self.call(); } }
+    fn draw_loading(&self, r: &mut Renderer) {
+        let ink=dressed().text; let accent=[0.89,1.0,0.22];
+        text(r,1.0,-0.55,0.05,0.07,if self.lan.is_some() {"finding nearby servers"} else {"finding servers"},1.4,ink);
+        text(r,1.0,-0.55,-0.09,0.03,"escape / cancel",1.4,ink);
+        let scale=(r.size.1 as f32/600.0).max(1.0);
+        let (dx,dy)=(scale*2.0/r.size.0 as f32,scale*2.0/r.size.1 as f32);
+        let phase=if crate::win::menu_motion() {(self.now() as f32*65.0)%150.0} else {95.0};
+        let route=[(0.0f32,0.0f32),(36.0,0.0),(36.0,7.0),(63.0,7.0),(63.0,0.0),(105.0,0.0)];
+        let mut walked=0.0;
+        for points in route.windows(2) {
+            let ((x,y),(x2,y2))=(points[0],points[1]); let (vx,vy)=(x2-x,y2-y); let len=vx.abs()+vy.abs();
+            for (a,b,alpha) in [(0.0,1.0,0.38),(((phase-walked-32.0)/len).max(0.0),((phase-walked)/len).min(1.0),0.96)] {
+                if b<=a {continue}
+                let (x1,y1,x2,y2)=(-0.55+dx*(x+a*vx),-0.021+dy*(y+a*vy),-0.55+dx*(x+b*vx),-0.021+dy*(y+b*vy));
+                r.rect(x1.min(x2)-dx*0.6,y1.min(y2)-dy*0.6,x1.max(x2)+dx*0.6,y1.max(y2)+dy*0.6,[accent[0],accent[1],accent[2],alpha]);
+            }
+            walked+=len;
+        }
+    }
     pub(super) fn draw_skin(&mut self, r: &mut Renderer, frame: u32) {
+        if self.loading { self.draw_loading(r); return }
         self.skin_scroll(); self.view_aspect = aspect_w(r.size);
         let a = self.view_aspect; let d = dressed(); let ink = d.text;
         let muted = [0.57,0.64,0.76]; let accent = [0.89,1.0,0.22];
@@ -74,7 +94,7 @@ impl Browser {
         text(r,a,-0.89,0.655,0.038,shown,1.56,if self.find.is_empty() {muted} else {ink});
         if self.m.sel==0 && frame&32==0 {
             let before: String=self.find.chars().take(self.m.cur).collect();
-            let cursor=(-0.89*a + cells(&before)*0.038*0.5*r.size.1 as f32/r.size.0 as f32).min(0.72*a);
+            let cursor=(-0.89*a + display_width(&before,0.038,r.size)).min(0.72*a);
             r.rect(cursor,0.638,cursor+2.0/r.size.0 as f32,0.675,[accent[0],accent[1],accent[2],1.0]);
         }
         text(r,a,0.85,0.655,0.030,if self.find.is_empty() {"/"} else {"x"},0.05,muted);
@@ -113,7 +133,7 @@ impl Browser {
 }
 fn text(r:&mut Renderer,a:f32,x:f32,y:f32,h:f32,s:&str,room:f32,color:[f32;3]) {
     let mut value=s.to_string();
-    let width=|s:&str| cells(&plain(s))*h*0.5*r.size.1 as f32/r.size.0 as f32;
+    let width=|s:&str| display_width(&plain(s),h,r.size);
     if width(&value)>room*a { while !value.is_empty() && width(&(value.clone()+"..."))>room*a {value.pop();} value+="..."; }
     r.text(x*a,y,h*0.5*r.size.1 as f32/r.size.0 as f32,h,&value,-1,[color[0],color[1],color[2],1.0],None,Codes::Use);
 }

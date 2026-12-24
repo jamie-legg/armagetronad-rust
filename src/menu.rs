@@ -41,7 +41,7 @@ impl Kind {
     pub fn name(&self) -> &str { match self { Kind::Sub(k) | Kind::Do(k) | Kind::Toggle(k) | Kind::Pick(k, _) | Kind::Num(k, ..) | Kind::Color(k) | Kind::Text(k, ..) | Kind::Key(k) => k, Kind::Exit => "exit", Kind::Note => "" } }
 }
 pub struct Item { pub kind: Kind, pub text: String, pub help: String, pub gap: bool }
-pub struct Menu { pub id: String, pub title: String, pub items: Vec<Item>, pub sel: usize, pub off: f32, pub cur: usize, pub center: f32, pub below: f32, home: bool, entered: Option<f64>, focus: Option<f32>, pub hits: Vec<(usize, [f32; 4])>, pub canvas: bool, pub corner_focus: bool, corner: Option<String>, corner_hit: [f32; 4] }
+pub struct Menu { pub id: String, pub title: String, pub items: Vec<Item>, pub sel: usize, pub off: f32, pub cur: usize, pub center: f32, pub below: f32, home: bool, entered: Option<f64>, help_changed: Option<(usize,String,f64)>, focus: Option<f32>, pub hits: Vec<(usize, [f32; 4])>, pub canvas: bool, pub corner_focus: bool, corner: Option<String>, corner_hit: [f32; 4] }
 /// A page of text that any key closes.
 pub struct Page { pub title: String, pub text: String, pub from: usize }
 
@@ -56,7 +56,19 @@ pub enum Out { None, Closed, Set(String), Do(String) }
 
 fn both(k: &str) -> String { t(k) }
 impl Menu {
-    pub fn new(id: &str, title: String) -> Menu { Menu { id: id.into(), title, items: vec![], sel: 0, off: 0.7, cur: 0, center: 0.0, below: 0.4, home: false, entered: None, focus: None, hits: vec![], canvas: false, corner_focus: false, corner: None, corner_hit: [0.0; 4] } }
+    pub fn new(id: &str, title: String) -> Menu { Menu { id: id.into(), title, items: vec![], sel: 0, off: 0.7, cur: 0, center: 0.0, below: 0.4, home: false, entered: None, help_changed: None, focus: None, hits: vec![], canvas: false, corner_focus: false, corner: None, corner_hit: [0.0; 4] } }
+    /// Lua callback references are recycled during a refresh; they are not row identities.
+    pub fn restore_selection(&mut self, old: &Menu) {
+        let first=|m: &Menu| m.items.iter().position(|i| !matches!(i.kind,Kind::Note)).unwrap_or(0);
+        let selected=old.items.get(old.sel);
+        let same=self.items.iter().position(|i| selected.is_some_and(|previous| {
+            if self.id.starts_with("plugin:") { !previous.text.is_empty() && i.text==previous.text }
+            else { !previous.kind.name().is_empty() && i.kind.name()==previous.kind.name() }
+        }));
+        self.sel=same.unwrap_or_else(|| if self.items.len()==old.items.len() {old.sel} else {first(self)});
+        if matches!(self.items[self.sel].kind,Kind::Note) {self.sel=first(self);}
+        self.keep_presentation(old);
+    }
     pub fn add(&mut self, kind: Kind, text: String, help: String) { self.items.push(Item { kind, text, help, gap: false }) }
     pub fn build(id: &str, cfg: &Cfg, game: bool, net: bool) -> Menu {
         let name = cfg.s("PLAYER_1").to_string();
@@ -104,7 +116,12 @@ impl Menu {
                     m.add(Kind::Pick(key, v), t(w[3]), t(w[4]));
                 }
                 "s" => { let v = w[4..].iter().filter_map(|c| c.split_once(':')).map(|(v, k)| (v.to_string(), both(&format!("{k}_text")), t(&format!("{k}_help")))).map(|(v, a, b)| (v, a, if b.ends_with("_help") { String::new() } else { b })).collect(); m.add(Kind::Pick(k, v), t(w[2]), t(w[3])) }
-                "w" => { let v = ["640 x 480", "800 x 600", "1024 x 768", "1280 x 720", "1280 x 800", "1280 x 1024", "1366 x 768", "1600 x 900", "1680 x 1050", "1920 x 1080", "2560 x 1440"].map(|s| (s.to_string(), s.to_string(), String::new())).to_vec(); m.add(Kind::Pick(k, v), t(w[2]), t(w[3])) }
+                "w" => { if k==".DISPLAY_WINDOW_SIZE" {
+                    let mut v=vec![("desktop".to_string(),"desktop".to_string(),String::new())];
+                    for value in ["1280 x 720","1600 x 900","1920 x 1080","2560 x 1440","3840 x 2160"] {v.push((value.into(),value.into(),String::new()));}
+                    if !v.iter().any(|v|v.0==cfg.s(&k)) {v.push((cfg.s(&k).into(),cfg.s(&k).into(),String::new()));}
+                    m.add(Kind::Pick(k,v),t(w[2]),t(w[3])); continue
+                } let v = ["640 x 480", "800 x 600", "1024 x 768", "1280 x 720", "1280 x 800", "1280 x 1024", "1366 x 768", "1600 x 900", "1680 x 1050", "1920 x 1080", "2560 x 1440"].map(|s| (s.to_string(), s.to_string(), String::new())).to_vec(); m.add(Kind::Pick(k, v), t(w[2]), t(w[3])) }
                 _ => {}
             }
             if gap && m.items.len() > n { m.items[n].gap = true; gap = false }
@@ -317,7 +334,7 @@ impl Ui {
                 self.rep = None;
                 match &m.items[m.sel].kind {
                     Kind::Exit => { self.stack.pop(); if self.stack.is_empty() { return Out::Closed } }
-                    Kind::Sub(id) => { let id = id.clone(); self.enter(&id, cfg) }
+                    Kind::Sub(id) => { let id = id.clone(); if id=="display" {cfg.reset_display_draft();} self.enter(&id, cfg) }
                     Kind::Do(a) => return Out::Do(a.clone()),
                     Kind::Key(a) => self.grab = Some(a.clone()),
                     Kind::Toggle(_) | Kind::Pick(..) => return change(&m.items[m.sel].kind, 1, cfg),
@@ -545,3 +562,6 @@ mod tests {
         assert_eq!((cfg.i("START_FOV_1"), cfg.s("PLAYER_1")), (90, "Player "));
     }
 }
+
+/// Whether a styled page suppresses its decorative background and row motion.
+pub fn plain_page(id: &str) -> bool { skin::layout(id).is_some_and(|l| l.plain) }

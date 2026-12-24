@@ -119,7 +119,7 @@ impl List {
         for e in j.get("plugins").list().iter().take(2000) {
             let s = |k: &str, n: usize| plain(e.get(k).str(), n);
             let x = Entry { id: s("id", 40), name: s("name", 40), version: s("version", 30), author: s("author", 80), summary: s("summary", 160), sha: s("sha256", 64), size: e.get("size").num() as usize, reviewed: *e.get("ranked") == Json::Bool(true) };
-            if matches!(e.get("api"), Json::Num(n) if *n == API || *n == 2.0) && id_ok(&x.id) && version(&x.version).is_some() && unhex(&x.sha).is_some_and(|h| h.len() == 32) && (1..=8_000_000).contains(&x.size) && !o.all.iter().any(|y| y.id == x.id) { o.all.push(x) }
+            if matches!(e.get("api"), Json::Num(n) if *n == API || *n == 3.0 || *n == 2.0) && id_ok(&x.id) && version(&x.version).is_some() && unhex(&x.sha).is_some_and(|h| h.len() == 32) && (1..=8_000_000).contains(&x.size) && !o.all.iter().any(|y| y.id == x.id) { o.all.push(x) }
         }
         o.all.sort_by_key(|e| e.name.to_lowercase());
         Some(o)

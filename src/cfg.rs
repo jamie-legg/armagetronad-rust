@@ -110,12 +110,24 @@ impl Cfg {
         for p in self.logins.iter().filter(|p| p.save) { o += &p.line() }
         let _ = std::fs::write(Self::path(), o);
     }
-    pub fn s(&self, k: &str) -> &str { self.v.get(k).map_or("", |s| s) }
-    pub fn has(&self, k: &str) -> bool { self.v.contains_key(k) }
-    pub fn f(&self, k: &str) -> f64 { number(self.s(k)) }
+    pub fn s(&self, k: &str) -> &str { self.v.get(k).or_else(|| k.strip_prefix(".DISPLAY_").and_then(|k| self.v.get(k))).map_or("", |s| s) }
+    pub fn has(&self, k: &str) -> bool { k == ".CAMERA_SMOOTHING_MS" || k.strip_prefix(".DISPLAY_").is_some_and(|k| ["FULLSCREEN","WINDOW_SIZE","ARMAGETRON_VSYNC","MAX_FPS"].contains(&k)) || self.v.contains_key(k) }
+    pub fn f(&self, k: &str) -> f64 { if k == ".CAMERA_SMOOTHING_MS" { 1000.0 / self.f("CAMERA_CUSTOM_TURN_SPEED").max(1.0) } else { number(self.s(k)) } }
     pub fn i(&self, k: &str) -> i32 { let s = self.s(k); s.parse().unwrap_or_else(|_| number(s) as i32) }
     pub fn b(&self, k: &str) -> bool { self.i(k) != 0 }
-    pub fn set(&mut self, k: &str, v: &str) { self.v.insert(k.into(), v.into()); }
+    pub fn set(&mut self, k: &str, v: &str) {
+        if k == ".CAMERA_SMOOTHING_MS" { self.set("CAMERA_CUSTOM_TURN_SPEED", &(1000.0 / number(v).clamp(10.0, 1000.0)).to_string()); return }
+        self.v.insert(k.into(), v.into());
+    }
+    pub fn reset_display_draft(&mut self) {
+        for k in ["FULLSCREEN","WINDOW_SIZE","ARMAGETRON_VSYNC","MAX_FPS"] { self.v.remove(&format!(".DISPLAY_{k}")); }
+    }
+    pub fn display_pending(&self) -> bool {
+        ["FULLSCREEN","WINDOW_SIZE","ARMAGETRON_VSYNC","MAX_FPS"].iter().any(|k| self.s(&format!(".DISPLAY_{k}"))!=self.s(k))
+    }
+    pub fn apply_display_draft(&mut self) {
+        for k in ["FULLSCREEN","WINDOW_SIZE","ARMAGETRON_VSYNC","MAX_FPS"] { if let Some(v)=self.v.remove(&format!(".DISPLAY_{k}")) { self.set(k,&v); } }
+    }
     pub fn drop(&mut self, k: &str) -> String { self.v.remove(k).unwrap_or_default() }
     /// Names that start like `s`, for the console's Tab key.
     pub fn find(&self, s: &str, nth: usize) -> Option<String> {
@@ -142,6 +154,14 @@ pub fn t(k: &str) -> String { say(k, &[]) }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn display_changes_wait_for_apply_and_back_discards_the_draft() {
+        let mut cfg=Cfg::new(); let before=cfg.s("FULLSCREEN").to_string();
+        cfg.set(".DISPLAY_FULLSCREEN",if before=="0" {"1"} else {"0"});
+        assert_eq!(cfg.s("FULLSCREEN"),before); assert!(cfg.display_pending());
+        cfg.reset_display_draft(); assert!(!cfg.display_pending());
+        cfg.set(".DISPLAY_MAX_FPS","144"); cfg.apply_display_draft();
+        assert_eq!(cfg.i("MAX_FPS"),144); assert!(!cfg.display_pending());
+    }
     #[test] fn reads_the_original_format() {
         let mut c = Cfg::new();
         let u = c.apply(" PLAYER_1 a\\ b\nSTART_FOV_1 85\nADMIN_PASS secret\nKEYBOARD SCANCODE_J PLAYER_BIND CYCLE_TURN_RIGHT 1\n# x\n");

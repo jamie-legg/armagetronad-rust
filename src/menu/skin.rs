@@ -43,8 +43,8 @@ impl Menu {
     }
 }
 
-fn width(s: &str, h: f32, size: (i32, i32)) -> f32 { cells(&plain(s)) * h * 0.5 * size.1 as f32 / size.0 as f32 }
-fn fitted(s: &str, h: f32, room: f32, size: (i32, i32)) -> f32 { h * (room / width(s, h, size).max(0.0001)).min(1.0).max(0.1) }
+fn width(s: &str, h: f32, size: (i32, i32)) -> f32 { display_width(&plain(s),h,size) }
+fn fitted(s: &str, h: f32, room: f32, size: (i32, i32)) -> f32 { fit_height(&plain(s),h,room,size) }
 fn label(r: &mut Renderer, x: f32, y: f32, h: f32, s: &str, c: C4, cursor: Option<(u8, usize)>, codes: Codes) {
     r.text(x, y, h * 0.5 * r.size.1 as f32 / r.size.0 as f32, h, s, -1, c, cursor, codes);
 }
@@ -61,13 +61,14 @@ impl Ui {
         let motion = crate::win::menu_motion();
         let age = now - *m.entered.get_or_insert(now);
         let entrance = if motion { (-age.max(0.0) as f32 * l.enter_rate).exp() } else { 0.0 };
-        let x = l.left + l.enter_offset * entrance;
-        let fade = 1.0 - 0.75 * entrance;
+        let title_x = l.left + l.enter_offset * entrance;
+        let x = if l.plain { l.left } else { title_x };
+        let fade = if l.plain { 1.0 } else { 1.0 - 0.75 * entrance };
         let low = |s: &str| if d.lower { s.to_lowercase() } else { s.into() };
         let target = m.skin_y(m.sel, l);
         let focus = m.focus.get_or_insert(target);
         *focus += (target - *focus) * if motion { 1.0 - (-ts.clamp(0.0, 0.1) * l.focus_rate).exp() } else { 1.0 };
-        if let Some(c) = d.mark {
+        if let Some(c) = d.mark.filter(|_| !l.plain) {
             let c = [c[0], c[1], c[2], fade];
             r.rect(l.left - 0.030, *focus - 0.017, l.left - 0.026, *focus + 0.017, c);
             r.rect(l.left - 0.030, *focus - 0.017, l.left - 0.016, *focus - 0.017 + 3.0 / r.size.1 as f32, c);
@@ -80,7 +81,7 @@ impl Ui {
             let on = i == m.sel;
             let rgb = if on { d.on } else { d.text };
             let c = [rgb[0], rgb[1], rgb[2], fade];
-            let name = low(&it.text);
+            let name = if m.id=="display" && matches!(&it.kind,Kind::Do(a) if a=="apply") && m.items.iter().any(|i| i.kind.name().starts_with(".DISPLAY_")) && !cfg.display_pending() { "applied".into() } else { low(&it.text) };
             let h = if m.home && i == 0 { l.primary_size } else { l.text_size };
             let mut cur = None;
             let mut codes = Codes::Use;
@@ -126,7 +127,7 @@ impl Ui {
         let subtitle = if m.home { LAYOUTS.with(|s| s.borrow().2.clone()) } else { String::new() };
         let sub_width = width(&subtitle, l.subtitle_size, r.size);
         let h = fitted(&title, l.title_size, (0.9 - x).min(1.34) - if subtitle.is_empty() { 0.0 } else { sub_width + 0.028 }, r.size);
-        label(r, x, l.title_y, h, &title, d.title, None, Codes::Use);
+        label(r, title_x, l.title_y, h, &title, d.title, None, Codes::Use);
         if !subtitle.is_empty() { label(r, x + width(&title, h, r.size) + 0.028, l.title_y - 0.24 * (h - l.subtitle_size), l.subtitle_size, &subtitle, [0.65, 0.72, 0.83, 1.0], None, Codes::Use); }
         let end = m.footer().map_or(m.items.len() - 1, |i| i.saturating_sub(1));
         for (show, y, dir) in [(m.skin_y(end, l) < bottom - 0.001, bottom, -1.0), (m.off > 0.001, l.top, 1.0)] {
@@ -135,7 +136,9 @@ impl Ui {
         let it = &m.items[m.sel];
         let mut help = it.help.clone();
         if let Kind::Pick(k, v) = &it.kind { if let Some(i) = pick(cfg, k, v) { if !v[i].2.is_empty() { help += "\n"; help += &v[i].2 } } }
-        let mut f = Field::new(r.size, l.help_x, l.help_y, l.help_size * 0.5 * r.size.1 as f32 / r.size.0 as f32, l.help_size).color(d.help, 1.0).own(r.size);
+        if m.help_changed.as_ref().is_none_or(|(sel,text,_)| *sel!=m.sel || text!=&help) {m.help_changed=Some((m.sel,help.clone(),now));}
+        let help_alpha=(now-m.help_changed.as_ref().unwrap().2-0.5).clamp(0.0,1.0) as f32;
+        let mut f = Field::new(r.size, l.help_x, l.help_y, l.help_size * 0.5 * r.size.1 as f32 / r.size.0 as f32, l.help_size).color(d.help, help_alpha).own(r.size);
         r.write(&mut f, &low(&help), Codes::Use);
         true
     }
@@ -164,6 +167,21 @@ mod tests {
         assert!(Menu::build("mui_settings", &cfg, false, false).items.iter().any(|i| i.kind.name() == "plugins"));
     }
     #[test]
+    fn source_settings_and_pause_have_no_added_competitive_or_plugin_actions() {
+        let _skin=Skin::new();let cfg=Cfg::new();
+        let home=Menu::build("main",&cfg,false,false);
+        assert_eq!(home.items.iter().map(|i|i.kind.name()).collect::<Vec<_>>(),vec!["play","mui_settings","quit"]);
+        assert!(include_str!("../../plugins/modern-ui/menus.txt").contains("! plug:modern-ui:help mui_help mui_help_help !game"));
+        let pause=Menu::build("main",&cfg,true,false);
+        assert!(!pause.items.iter().any(|i| i.kind.name()=="plugins"));
+        let settings=Menu::build("mui_settings",&cfg,true,false);
+        assert!(!settings.items.iter().any(|i| i.kind.name()=="plugins"));
+        assert!(layout("camera").unwrap().plain);
+        assert!(layout("display").unwrap().plain);
+        assert!(!layout("plugin:modern-ui:cameras").unwrap().plain);
+        assert_eq!(layout("plugin:modern-ui:cameras").unwrap().top,0.43);
+    }
+    #[test]
     fn long_pages_keep_back_visible_and_scroll_both_ends_into_view() {
         let _skin = Skin::new(); let l = layout("keys_all").unwrap();
         let mut m = Menu::new("keys_all", "controls".into());
@@ -184,6 +202,17 @@ mod tests {
         assert_eq!(ui.click(0x201, 0.7, 0.09), 0);
         ui.point(-0.70, -0.02, &cfg); assert_eq!(ui.stack[0].sel, 1);
         assert_eq!(ui.click(0x201, -0.70, -0.02), 13);
+    }
+    #[test]
+    fn preset_refresh_keeps_the_selected_label_when_lua_callbacks_are_recycled() {
+        let mut old=Menu::new("plugin:test:cameras","cameras".into());
+        let mut new=Menu::new("plugin:test:cameras","cameras".into());
+        for (i,name) in ["legacy","balanced","elevated","apply elevated"].iter().enumerate() {
+            old.add(Kind::Do(format!("plug:press test {i}")),name.to_string(),String::new());
+            new.add(Kind::Do(format!("plug:press test {}",3-i)),name.to_string(),String::new());
+        }
+        old.sel=2; new.restore_selection(&old); assert_eq!(new.sel,2);
+        old.sel=3; new.items[3].text="applied".into();new.restore_selection(&old);assert_eq!(new.sel,3);
     }
     #[test]
     fn typed_numbers_apply_on_enter_and_escape_cancels() {

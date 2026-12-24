@@ -1,4 +1,5 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
+mod native_font;
 mod arena; mod audio; mod binds; mod browser; mod camera; mod cfg; mod gl; mod hud; mod local; mod login; mod map; mod math; mod menu; mod net; mod plug; mod render; mod scene; mod settings; mod sim; mod tex; mod text; mod win; mod wire;
 use audio::Kind as Snd;
 use browser::Browser;
@@ -66,7 +67,7 @@ fn main() {
         if shot.is_some() { println!("{e}") } else { win::alert(&e) }
     }
 }
-fn pair(s: &str) -> Option<(i32, i32)> { let (w, h) = s.split_once('x')?; Some((w.trim().parse().ok()?, h.trim().parse().ok()?)) }
+fn pair(s: &str) -> Option<(i32, i32)> { if s=="desktop" { return Some(unsafe {(win::GetSystemMetrics(0),win::GetSystemMetrics(1))}) } let (w, h) = s.split_once('x')?; Some((w.trim().parse().ok()?, h.trim().parse().ok()?)) }
 
 fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: Option<&String>, script: Option<&String>, size: Option<&String>, trace: Option<&String>) -> Result<(), String> {
     let test = shot.is_some();
@@ -121,6 +122,8 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
         if done {
             write_bmp(&shot.unwrap().0, ww, hh, &px).map_err(|e| e.to_string())?;
             println!("{frames} frames in {:.2}s, {:.0} per second", start.elapsed().as_secs_f32(), frames as f32 / start.elapsed().as_secs_f32());
+            if let Some(cam)=&a.cam { println!("capture camera mode={} fov={}",cam.mode,cam.fov); }
+            println!("capture native-font={}",crate::native_font::enabled());
             println!("capture screen {} scores={}", if a.browser.is_some() { "browser" } else { a.ui.stack.last().map_or("game", |m| m.id.as_str()) }, a.scores);
             for p in a.plug.all.iter().filter(|p| p.on) {
                 // Report state, never script errors, settings or account data.
@@ -147,6 +150,7 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
         else if dt != 1.0 / 60.0 && trace.is_none() { std::thread::sleep(std::time::Duration::from_millis(8)) }
     }
     a.plug.save_all(); a.plug.quit();
+    native_font::install("",None);
     if !test { if a.grabbed { w.hold(false) } a.cfg.save() }
     Ok(())
 }
@@ -241,7 +245,7 @@ impl App {
             ("save", _) => { self.cfg.save(); self.ui.stack.pop(); }
             ("load", _) => { self.cfg = Cfg::load(); self.window = true }
             ("defaults", _) => { let d = Cfg::new(); for k in ["SPARKS", "EXPLOSION", "SKY_WOBBLE", "LOWER_SKY", "UPPER_SKY", "HIGH_RIM", "FLOOR_DETAIL", "TEXTURE_MODE_0", "TEXTURE_MODE_1", "TEXTURE_MODE_2", "TEXTURE_MODE_3", "INFINITY_PLANE", "SHOW_FPS"] { self.cfg.set(k, d.s(k)) } }
-            ("apply", _) => { self.window = true; self.full = true }
+            ("apply", _) => { self.cfg.apply_display_draft(); self.cfg.save(); self.window = true; self.full = true }
             ("about", _) => {
                 let dir = std::env::current_exe().unwrap_or_default().with_file_name("user.cfg");
                 let text = format!("{}\n0xff8888Location of user.cfg:0xRESETT\n   {}\n{}", say("version_info_version", &["0.2.9-r"]), dir.display(), t("version_info_misc_stuff"));
@@ -645,6 +649,7 @@ impl App {
         let (c, b) = (&w.cyc[i], &self.bodies[i]);
         let center = Center { i, pos: c.pos + c.offset, dir: c.dir, cam_dir: b.dir, last_dir: b.last_dir, speed: c.speed(), alive: c.alive, watch: true, z: 0.75, skew: b.skew };
         let cam = self.cam.get_or_insert_with(|| Cam::new(&self.cfg, &w.set, center));
+        cam.preferences(&self.cfg, &w.set, false);
         if !stop {
             let h = &self.hands;
             if h[..6].iter().any(|x| *x != 0) { cam.act(std::array::from_fn(|k| h[k] as f64 * dt * 60.0)) }

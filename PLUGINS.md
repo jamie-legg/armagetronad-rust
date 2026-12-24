@@ -72,7 +72,7 @@ Choosing another preset, or switching the plugin off, brings the player's own se
 | `id` | 2 to 40 of `a-z`, `0-9`, `-`; the folder's or file's name |
 | `name`, `author`, `licence`, `summary` | what players see; all needed |
 | `version` | three numbers, `"1.0.0"` |
-| `api` | `2` or `3`; use `3` for the extensions below |
+| `api` | `2`, `3` or `4`; use the version required by the extensions below |
 | `permissions` | what the script uses, from the list below. Players see them before they switch it on |
 | `hosts` | the sites it talks to, with the permission `web` |
 | `needs` | plugins that have to be on too: `["other-plugin 1.2.0"]`, that version or newer |
@@ -128,7 +128,7 @@ A script that goes over them, or has an error, is switched off with the reason o
 ## API 3 presentation extensions
 
 API 2 packages remain supported. API 3 adds the following generic capabilities;
-the bundled `modern-ui` uses them to port the competitive client.
+the aesthetics plugin builds on these capabilities.
 
 ### Data files
 
@@ -153,7 +153,7 @@ menu IDs to layout overrides and requires a base `layout`. Coordinates use
 
 | Layout field | Default | Allowed range |
 | --- | --- | --- |
-| `left`, `top`, `bottom` | -.55, .60, -.545 | -.95–.3, -.5–.8, -.85–.4; bottom below top |
+| `left`, `top`, `bottom` | -.55, .60, -.645 | -.95–.3, -.5–.8, -.85–.4; bottom below top |
 | `row_gap`, `group_gap` | .078, .04 | .04–.25, 0–.25 |
 | `text_size`, `primary_size` | .078, .11 | .025–.15, .025–.25 |
 | `title_size`, `title_y` | .0936, .7936 | .03–.3, -.4–.9 |
@@ -164,7 +164,7 @@ menu IDs to layout overrides and requires a base `layout`. Coordinates use
 The main menu's first row can be larger. `pause` addresses the in-game main
 menu. Layout menus have horizontal hit bounds, animated focus, a visible Back
 row while scrolling and numeric entry with Enter/apply and Esc/cancel.
-The native server browser opts into the competitive table presentation when a
+The native server browser opts into the source-client table presentation when a
 layout is installed; the original browser remains the default without one.
 
 Additional `menus.txt` rows use language keys for labels and help:
@@ -235,3 +235,39 @@ A server has to know these to send them, as it does its other game settings. Ord
 **Verified access has to be decided on the server.** Everything on a player's PC can be changed by that player, this client and its plugins included, and so can what
 they say about themselves. So a plugin never says "this one is verified". It hands the server's ticket to your site, with the player's sign-in; the site decides and tells
 the server. The two settings above are also only a wish: a changed client can ignore them.
+
+
+## API 4 native typography and preference parity
+
+API 2 and API 3 packages remain loadable and discoverable. API 4 is required for
+`font-native.json`, which contains `{"file":"fonts/manrope.ttf"}`. The file must
+be inside `fonts/`, have a `.ttf` extension and be a bounded TrueType/OpenType
+font (maximum 4 MiB). DirectWrite rasterizes glyphs at integer pixel sizes;
+rounded advances and pixel placement match the C++ client. Coverage is cached
+in at most 16 MiB of RGBA texture pages with nearest sampling, and font metrics
+are reset when disabled. Existing bitmap-only plugins retain their renderer.
+
+A layout may specify `plain: true`: no row entrance or focus marker, while the
+title keeps its source entrance. `menu.current()` includes `plain` and `loading`.
+The styled browser uses the original activity trail during server discovery.
+
+`.CAMERA_SMOOTHING_MS` is a virtual numeric menu field (10–1000), backed by
+`1000 / CAMERA_CUSTOM_TURN_SPEED`. Camera preference changes update an active
+camera without continuously undoing manual camera cycling or zoom. Explicit
+camera preset application also reapplies its initial mode/FOV. Server camera
+restrictions remain authoritative. `CAMERA_GLANCE_PRESETS` enables the five
+optional `CAMERA_GLANCE_*` offset values; its default is off.
+
+`.DISPLAY_FULLSCREEN`, `.DISPLAY_WINDOW_SIZE`, `.DISPLAY_ARMAGETRON_VSYNC` and
+`.DISPLAY_MAX_FPS` hold a display draft. Entering Display resets the draft;
+`apply` commits it, while leaving it uncommitted preserves live settings. The
+resolution field includes desktop and the source's standard resolutions.
+
+Changing a preset group no longer reapplies unrelated groups over manual edits.
+`menu.preset(group)` reports a selected preset only while its stored numeric
+values still match. Textures retain their supplied alpha, including the source
+client's glass wall. Disabling a plugin retains the normal undo safeguards.
+
+The Windows host requests per-monitor DPI awareness, with a fallback for older
+systems. Physical Windows DPI, driver performance and input/audio feel still
+need target-machine acceptance; a Wine capture does not establish those.

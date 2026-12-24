@@ -1,74 +1,68 @@
-# Retrocycles competitive plugin
+# Retrocycles Aesthetics 0.4.0
 
-This ports Ellis's competitive client at **8a573fb0** to the Rust plugin system.
-It includes the original replay artwork, Manrope, compact menus, focus motion,
-account/rank/flag/medal artwork, camera and wall galleries, sound bank, HUD,
-scoreboard, server-browser presentation and personal pages.
+The appearance of Ellis's current [Retrocycles client](https://github.com/37715/retrocycles),
+without its account, profile, leaderboard, dashboard or queue features.
+The plugin ID is `modern-ui`.
 
-## Install
+## Install and test
 
-Use the companion Rust build from this branch: the plugin requires **API 3**.
-The earlier API 2 executable cannot provide its layout, font metrics, canvas
-pages or scoped account storage. Existing API 2 plugins still work in this build.
+This version requires the **API 4 companion Rust client**. The stock API 2 client
+and the earlier `a5d7c3d` API 3 preview cannot render this package. They must not
+be used to assess it. The older 0.3.0 and 0.3.1 packages were rejected adaptations.
 
-1. Extract the portable build into a new folder and run `Launch.cmd`, or place
-   `modern-ui.rclp` in `plugins/` beside the companion `rcl.exe`.
-2. For a manual install, open **Plugins**, select **retrocycles competitive**,
-   review its permissions and enable it. The portable preview enables it already.
-3. Plugin management then lives in **settings > plugins**. Disable it there to
-   return to the Rust client's original presentation.
+- [Windows test bundle](https://github.com/jamie-legg/rcl-plugins/releases/download/modern-ui-v0.4.0/Retrocycles-Aesthetics-0.4.0-windows-x86_64.zip): extract into a new folder and run `rcl.exe`. The package is included and enabled.
+- [Plugin only: modern-ui.rclp](https://github.com/jamie-legg/rcl-plugins/releases/download/modern-ui-v0.4.0/modern-ui.rclp): place in `plugins/` beside an API 4 `rcl.exe`.
 
-Keep an existing installation's `user.cfg`; do not replace it with the preview's
-clean configuration. Start in a separate folder when comparing clients.
+With the skin enabled, plugin management is under **Settings → Plugins**, outside
+games. Back and Escape close the current menu and keep the plugin installed.
+Disable it with **Use This Plugin: Off**. Restart after replacing its package,
+or use **Load Again** to rescan local files. **Find More** searches the signed
+online catalogue; it does not scan Downloads. A `plugins/modern-ui/` development
+folder takes precedence over `modern-ui.rclp` and should be moved aside when
+testing a package.
 
-## Controls and choices
+Syn's signed catalogue still requires maintainer publication. This release does
+not bypass catalogue signatures or server plugin restrictions.
 
-- Menus support keyboard, mouse hover/click, scrolling and typed numeric values.
-  Tab reaches the home account button. Enter applies a typed number; Esc cancels.
-- **settings > visuals > display** selects small/normal type. The plugin's own
-  page has a motion switch; Windows menu-animation preferences also apply.
-- Camera/wall galleries preview on hover or keyboard selection. Select a choice,
-  then press its apply row. Current and pending are shown separately.
-- **settings > sound** selects modern, legacy or off. Modern uses the competitive
-  client's actual audio files, including its global death hitmarker.
-- HUD controls include independent brake/rubber values, four meter sizes and
-  modern/legacy gauges. Watched-rider resources stay separate from local K/D.
-- The browser searches servers and players; favourites stay first. `/` focuses
-  search, Esc clears a nonempty search, and Back leaves the browser.
-- Personal pages use the existing read-only client API. Sign in opens browser
-  approval; this plugin stores only its own token in Windows Credential Manager.
-  Leaving the sign-in page cancels pending approval. Public leaderboards do not
-  require sign-in. Missing statistics remain missing, not zero.
+## What changed
 
-## Build and provenance
+- Manrope is rasterized by DirectWrite at its actual pixel size. Integer placement
+  and unfiltered glyph coverage replace stretched font atlases. The host requests
+  per-monitor DPI awareness.
+- Menu coordinates, text hierarchy, row/group spacing, entrance and focus timing
+  follow the current C++ source. Plain settings pages do not animate their rows.
+- The original recorded replay is drawn as geometry with the source sampling,
+  ring, line widths and rider markers. No cross-fading trajectory screenshots.
+- The source browser layout has search, bookmarks, sorting, server details and
+  the original loading trail.
+- Sound is one **modern / legacy / off** choice. All supplied sound files are
+  existing source-client assets.
+- Camera and wall galleries use the original previews, show pending/current
+  state and work over a paused game. Applying a camera updates the active FOV
+  and camera mode. Custom glance values and smoothing in milliseconds are wired.
+- Choosing a sound or wall preset preserves manual camera edits. Display changes
+  wait for Apply. HUD controls are under Camera Setup → HUD Settings.
 
-`ASSETS.json` pins the source revision and directly copied asset hashes.
-`CREDITS.txt`, `OFL.txt` and `data/*origin*.json` retain the original attributions.
+The source is `7eb28e1d69f1f85f46f11c02a709e96c961b15bc` on `og-0.2.9-ui`,
+verified on 2026-12-24. Its tree is identical to the previous `8a573fb0` checkout.
+`ASSETS.json` records direct-copy asset provenance. The competitive prototype
+remains separate under `prototypes/rcl-competitive`.
 
-From the repository root:
+This is a test release, not a claim of complete client parity. The Rust client's
+match scoreboard and console retain their native layout with the new font. The
+C++ Steam/settings import wizard is not ported. Physical Windows display/DPI,
+audio output and mouse feel require testing on the target machine; Wine captures
+and native functional tests are recorded separately.
+
+## Build
+
+Edit `src/modern-ui/*.lua`, then run:
 
 ```sh
-python tools/build_competitive_ui.py --check
-python tools/plugin.py pack plugins/modern-ui
-cargo build --release
-cargo test --release
+python tools/build_modern_ui.py
+python tools/test_aesthetics.py
+python tools/rclp.py pack plugins/modern-ui dist
 ```
 
-Use the GNU Windows Rust toolchain described in the repository README. The Lua
-sources live under `tools/competitive_*.lua`; do not hand-edit generated main.lua.
-The generator indexes straight runs in the unchanged recording and caches their
-line buffers. The sampler skips redundant points within those runs;
-the C++ sampler fixture checks raw counts, path length and rider positions.
-
-## Scope of parity
-
-This is a presentation port onto the Rust engine. The companion host changes are
-needed to reproduce features that the original plugin API could not express.
-The C++ client's Steam/folder import wizard and animated Windows executable icon
-are not ported. Camera presets set ten supported Rust camera fields; five C++
-glance fields have no equivalent in this host. The Rust font atlas also rasterizes
-differently from C++ DirectWrite. Do not claim byte-for-byte or pixel-for-pixel
-identity, or identical game/camera simulation, on the strength of this skin.
-
-See `docs/competitive-ui-validation.md` in the repository for the checked build,
-visual evidence and remaining native Windows acceptance checks.
+The native `--plugin-check` is authoritative for asset validation. The companion
+host source is in [jamie-legg/armagetronad-rust](https://github.com/jamie-legg/armagetronad-rust/tree/ellis/aesthetics-parity).

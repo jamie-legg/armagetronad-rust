@@ -2,7 +2,7 @@
 use super::json::Json;
 use std::collections::BTreeMap;
 
-pub const API: f64 = 3.0;
+pub const API: f64 = 4.0;
 const MOST_FILES: usize = 512;
 const MOST_PACKED: usize = 8_000_000;
 const MOST_UNPACKED: usize = 32_000_000;
@@ -242,7 +242,7 @@ pub fn wants(s: &str) -> Vec<(String, String)> { s.split(',').filter_map(|w| { l
 pub fn info(f: &Files, id: &str) -> R<Info> {
     let j = f.get("plugin.json").filter(|b| b.len() <= 16000).and_then(|b| Json::parse(b)).filter(|j| matches!(j, Json::Obj(_))).ok_or("its plugin.json is missing or cannot be read")?;
     if !id_ok(id) || j.get("id").str() != id { return Err("its id is not allowed, or not the file's name".into()) }
-    if *j.get("api") != Json::Num(API) && *j.get("api") != Json::Num(2.0) { return Err("it was made for another version of the client".into()) }
+    if ![Json::Num(API), Json::Num(3.0), Json::Num(2.0)].contains(j.get("api")) { return Err("it was made for another version of the client".into()) }
     let mut o = Info { id: id.into(), version: j.get("version").str().into(), ..Default::default() };
     if version(&o.version).is_none() { return Err("its version is not three plain numbers".into()) }
     for (k, most, to) in [("name", 40, &mut o.name), ("author", 80, &mut o.author), ("licence", 80, &mut o.licence), ("summary", 160, &mut o.summary)] {
@@ -268,8 +268,19 @@ pub fn info(f: &Files, id: &str) -> R<Info> {
         else if n == "language.txt" { language(b).map_err(of)?; }
         else if last == "sound.json" { sound_bank(b).map_err(of)?; }
         else if n == "font.json" { font_metrics(b).map_err(of)?; }
+        else if n == "font-native.json" {
+            let path=native_font(b).map_err(of)?;
+            let data=f.get(&path).ok_or("native font file is missing")?;
+            if data.len()>4*1024*1024 || !data.starts_with(&[0,1,0,0]) && !data.starts_with(b"OTTO") {return Err("native font must be a bounded OpenType/TrueType file".into())}
+        }
     }
     Ok(o)
+}
+pub fn native_font(b: &[u8]) -> R<String> {
+    let j=Json::parse(b).ok_or("invalid native font description")?;
+    let path=j.get("file").str();
+    if !path.starts_with("fonts/") || !path.ends_with(".ttf") || !name_ok(path) {return Err("native font must name a TTF inside fonts/".into())}
+    Ok(path.into())
 }
 pub fn sound_bank(b: &[u8]) -> R<&'static str> {
     let j = Json::parse(b).ok_or("invalid sound bank")?;
@@ -306,14 +317,15 @@ pub struct Layout {
     pub left: f32, pub top: f32, pub bottom: f32, pub row_gap: f32, pub group_gap: f32,
     pub text_size: f32, pub primary_size: f32, pub title_size: f32, pub title_y: f32,
     pub subtitle_size: f32, pub value_column: f32, pub help_x: f32, pub help_y: f32, pub help_size: f32,
-    pub enter_rate: f32, pub focus_rate: f32, pub enter_offset: f32,
+    pub enter_rate: f32, pub focus_rate: f32, pub enter_offset: f32, pub plain: bool,
 }
 impl Default for Layout {
-    fn default() -> Self { Self { left: -0.55, top: 0.60, bottom: -0.545, row_gap: 0.078, group_gap: 0.04, text_size: 0.078, primary_size: 0.11, title_size: 0.0936, title_y: 0.7936, subtitle_size: 0.058, value_column: 0.70, help_x: -0.95, help_y: -0.64, help_size: 0.043, enter_rate: 9.0, focus_rate: 20.0, enter_offset: 0.025 } }
+    fn default() -> Self { Self { left: -0.55, top: 0.60, bottom: -0.645, row_gap: 0.078, group_gap: 0.04, text_size: 0.078, primary_size: 0.11, title_size: 0.0936, title_y: 0.7936, subtitle_size: 0.058, value_column: 0.70, help_x: -0.95, help_y: -0.64, help_size: 0.043, enter_rate: 9.0, focus_rate: 20.0, enter_offset: 0.025, plain: false } }
 }
 fn layout(j: &Json, mut l: Layout) -> R<Layout> {
     let Json::Obj(v) = j else { return Err("layout must be an object".into()) };
     for (k, v) in v {
+        if k == "plain" { let Json::Bool(b) = v else { return Err("layout plain must be a boolean".into()) }; l.plain = *b; continue }
         let Json::Num(n) = v else { return Err(format!("layout {k} must be a number")) };
         let (to, lo, hi) = match k.as_str() {
             "left" => (&mut l.left, -0.95, 0.3), "top" => (&mut l.top, -0.5, 0.8), "bottom" => (&mut l.bottom, -0.85, 0.4),
@@ -365,6 +377,10 @@ pub fn language(b: &[u8]) -> R<Vec<(String, String)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn native_font_description_stays_inside_the_plugin() {
+        assert_eq!(native_font(br#"{"file":"fonts/manrope.ttf"}"#).unwrap(),"fonts/manrope.ttf");
+        for b in [br#"{"file":"../font.ttf"}"#.as_slice(),br#"{"file":"fonts/../font.ttf"}"#,br#"{"file":"C:/font.ttf"}"#,br#"{"file":"fonts/font.exe"}"#] {assert!(native_font(b).is_err());}
+    }
     #[test] fn competitive_geometry_font_and_sound_data_are_bounded() {
         let s = style(include_bytes!("../../plugins/modern-ui/style.json")).unwrap();
         assert_eq!(s.screens["main"].left, -0.78);

@@ -9,7 +9,7 @@ pub fn shows(id: &str) -> bool { PAGES.with(|p| p.borrow().iter().any(|x| x == i
 
 /// What was so in the last frame, to tell plugins what is new.
 #[derive(Default)]
-pub struct Track { pub mouse: (f32, f32), look: look::Look, players: BTreeMap<u16, (String, bool, u16)>, round: Option<u32>, second: f64, wanted: String, page: String }
+pub struct Track { images: Vec<(String,Rc<Files>)>, pub mouse: (f32, f32), look: look::Look, players: BTreeMap<u16, (String, bool, u16)>, round: Option<u32>, second: f64, wanted: String, page: String }
 
 /// Draws what the plugins want in this frame. Their picture is 1080 high, and as wide as the window makes it.
 pub fn plug_draw(p: &mut Plugins, r: &mut Renderer, ui: &mut Ui, hook: &CStr) {
@@ -93,7 +93,7 @@ impl App {
             Ask::Back => { if self.ui.stack.last().is_some_and(|m| m.id.starts_with(&format!("plugin:{id}:"))) { self.ui.stack.pop(); } }
             Ask::Open(u) => http::browse(&u),
             Ask::Join(a) => self.join(&a, &a),
-            Ask::Preset(group, preset) => { self.plug.choose(&id, &group, &preset, &mut self.cfg); self.plug.changed = true; }
+            Ask::Preset(group, preset) => { self.plug.choose(&id, &group, &preset, &mut self.cfg); if group == "camera" { self.apply_camera_preferences(); } self.plug.changed = true; }
             Ask::Refresh => self.plug.changed = true,
             Ask::Play(n, loud) => if let Some(s) = self.plug.find(&id).and_then(|i| self.plug.all[i].files.get(&n)).and_then(|b| wav(b).ok()) { audio::play(s, loud) },
             Ask::Web { .. } => {}
@@ -111,8 +111,8 @@ impl App {
     /// The picture of the game that scripts get to see.
     fn plug_see(&mut self, at: Place) {
         let (w, h) = self.size;
-        let mut s = Snap { selected: self.ui.stack.last().map_or(0, |m| m.sel), corner: self.ui.stack.last().is_some_and(|m| m.corner_focus), gauges: ["RUBBER_GAUGE", "BRAKE_GAUGE"].map(|n| (self.cfg.f(&format!("{n}_LOCX")), self.cfg.f(&format!("{n}_LOCY")), self.cfg.f(&format!("{n}_SIZE")))), clock: self.clock, scale: h.max(1) as f32 / 1080.0, motion: crate::win::menu_motion(), menu: if self.browser.is_some() { "browser".into() } else { self.ui.stack.last().map_or(String::new(), |m| m.id.clone()) }, selection_text: self.ui.stack.last().and_then(|m| m.items.get(m.sel)).map_or(String::new(), |i| i.text.clone()), selection: self.ui.stack.last().and_then(|m| m.items.get(m.sel)).map_or(String::new(), |i| i.kind.name().to_string()), fps: self.fps, width: 1080.0 * w.max(1) as f32 / h.max(1) as f32, running: self.plug.all.iter().filter(|p| p.running).map(|p| p.host.info.id.clone()).collect(), ..Default::default() };
-        for p in &self.plug.all { for selected in p.chosen(&self.cfg) { let (g, n) = super::group(selected); s.presets.insert(format!("{} {g}", p.host.info.id), n.into()); } }
+        let mut s = Snap { loading: self.browser.as_ref().is_some_and(|b| b.loading), selected: self.ui.stack.last().map_or(0, |m| m.sel), corner: self.ui.stack.last().is_some_and(|m| m.corner_focus), gauges: ["RUBBER_GAUGE", "BRAKE_GAUGE"].map(|n| (self.cfg.f(&format!("{n}_LOCX")), self.cfg.f(&format!("{n}_LOCY")), self.cfg.f(&format!("{n}_SIZE")))), clock: self.clock, scale: h.max(1) as f32 / 1080.0, motion: crate::win::menu_motion(), menu: if self.browser.is_some() { "browser".into() } else { self.ui.stack.last().map_or(String::new(), |m| m.id.clone()) }, selection_text: self.ui.stack.last().and_then(|m| m.items.get(m.sel)).map_or(String::new(), |i| i.text.clone()), selection: self.ui.stack.last().and_then(|m| m.items.get(m.sel)).map_or(String::new(), |i| i.kind.name().to_string()), fps: self.fps, width: 1080.0 * w.max(1) as f32 / h.max(1) as f32, running: self.plug.all.iter().filter(|p| p.running).map(|p| p.host.info.id.clone()).collect(), ..Default::default() };
+        for p in &self.plug.all { for selected in p.chosen(&self.cfg).into_iter().filter(|n| super::look::matches(p,n,&self.cfg)) { let (g, n) = super::group(selected); s.presets.insert(format!("{} {g}", p.host.info.id), n.into()); } }
         if let Some(g) = &self.game {
             let (w, name) = (g.world(), |n: &str| text::plain(n));
             s.time = Some(g.now());
@@ -162,9 +162,11 @@ impl App {
             let value = match value { Json::Bool(b) => if *b { "1".into() } else { "0".into() }, Json::Num(n) => n.to_string(), Json::Str(s) => s.clone(), _ => continue };
             self.cfg.set(&format!(".PLUG:{}:{key}", p.host.info.id), &value);
         } }
-        r.forget();
+        let images: Vec<_>=self.plug.running().iter().map(|p| (p.host.info.id.clone(),p.files.clone())).collect();
+        let changed=images.len()!=self.plug_at.images.len() || images.iter().zip(&self.plug_at.images).any(|((id,a),(old,b))| id!=old || !Rc::ptr_eq(a,b));
+        if changed {r.forget(); self.plug_at.images=images;}
         look::apply(&mut self.plug_at.look, &self.plug.running(), &self.cfg, r);
-        for p in self.plug.running() { for (name, data) in p.files.iter().filter(|(n, _)| n.starts_with("images/") && n.ends_with(".png")) { r.picture(&p.host.info.id, name, data); } }
+        for p in self.plug.running().into_iter().filter(|_|changed) { for (name, data) in p.files.iter().filter(|(n, _)| n.starts_with("images/") && n.ends_with(".png")) { r.picture(&p.host.info.id, name, data); } }
         PAGES.with(|p| *p.borrow_mut() = self.plug.running().iter().filter(|p| p.host.info.may("menu")).map(|p| p.host.info.id.clone()).collect());
         self.plug.changed = true;
     }
@@ -174,7 +176,7 @@ impl App {
             let id = self.ui.stack[i].id.clone();
             let m = if id.starts_with("plug") { if id.starts_with("plugin:") && i + 1 < self.ui.stack.len() { continue } self.plug_menu(&id) } else if laid(&id) { Some(Menu::build(&id, &self.cfg, self.ui.game, self.ui.net)) } else { None };
             let old = &mut self.ui.stack[i];
-            if let Some(mut m) = m { let n = old.items.get(old.sel).map_or("", |i| i.kind.name()); m.sel = m.items.iter().position(|i| !n.is_empty() && i.kind.name() == n).unwrap_or(if m.items.len() == old.items.len() { old.sel } else { first(&m) }); m.keep_presentation(old); if matches!(m.items[m.sel].kind, Kind::Note) { m.sel = first(&m) } *old = m }
+            if let Some(mut m) = m { m.restore_selection(old); *old = m; }
         }
     }
     fn plug_menu(&mut self, id: &str) -> Option<Menu> {
@@ -264,13 +266,18 @@ impl App {
             _ => {}
         }
     }
+    fn apply_camera_preferences(&mut self) {
+        if let (Some(cam), Some(game)) = (&mut self.cam, &self.game) {
+            cam.preferences(&self.cfg, &game.world().set, true);
+        }
+    }
     /// A row of a plugin's page, or its own switch, was changed by the player.
     pub fn plug_set(&mut self, k: &str) {
         let v = self.cfg.s(k).to_string();
         let window = |c: &Cfg| ["FULLSCREEN", "WINDOW_SIZE", "ARMAGETRON_VSYNC"].map(|k| c.s(k).to_string());
         let was = window(&self.cfg);
         if let Some(id) = k.strip_prefix(".PLUGON:") { self.plug.switch(id, v == "1", &mut self.cfg) }
-        if let Some((id, g)) = k.strip_prefix(".PLUGPRE:").and_then(|k| k.split_once(':')) { self.plug.choose(id, g, &v, &mut self.cfg) }
+        if let Some((id, g)) = k.strip_prefix(".PLUGPRE:").and_then(|k| k.split_once(':')) { self.plug.choose(id, g, &v, &mut self.cfg); if g == "camera" { self.apply_camera_preferences(); } }
         if window(&self.cfg) != was { self.window = true; self.full = true }
         let Some((id, k)) = k.strip_prefix(".PLUG:").and_then(|r| r.split_once(':')) else { return };
         let Some(i) = self.plug.find(id).filter(|i| self.plug.all[*i].running) else { return };

@@ -78,6 +78,11 @@ extern "system" fn proc_(h: H, m: u32, w: usize, l: isize) -> isize {
     // Shift is followed through its own messages
     if w == 0x10 && matches!(m, 0x100 | 0x101) { SHIFT.with(|s| s.set(m == 0x100)) } else if m == 8 { SHIFT.with(|s| s.set(false)) }
     match m {
+        0x02e0 => {
+            let r = unsafe { &*(l as *const RECT) };
+            unsafe { SetWindowPos(h, std::ptr::null_mut(), r.l, r.t, r.r-r.l, r.b-r.t, 0x0014); }
+            return 0
+        }
         0x10 => { push(In::Close); return 0 }                                   // WM_CLOSE
         0x100 | 0x104 => { if l & (1 << 30) == 0 { push(In::Key(w as u32, code, true)) } if m == 0x100 || w == 0x79 || w == 13 { return 0 } }
         0x101 | 0x105 => push(In::Key(w as u32, code, false)),
@@ -106,7 +111,11 @@ const STYLE: u32 = 0x00CF0000; // WS_OVERLAPPEDWINDOW
 impl Window {
     pub fn open(title: &str, w: i32, h: i32, visible: bool) -> Result<Window, String> {
         unsafe {
-            SetProcessDPIAware();
+            // Per-monitor awareness prevents Windows stretching a sharp framebuffer
+            // when the window moves to a display with a different scale.
+            let user = GetModuleHandleW(wide("user32.dll").as_ptr());
+            let dpi = GetProcAddress(user, b"SetProcessDpiAwarenessContext\0".as_ptr());
+            if dpi.is_null() || std::mem::transmute::<H, unsafe extern "system" fn(isize) -> i32>(dpi)(-4) == 0 { SetProcessDPIAware(); }
             timeBeginPeriod(1);
             let inst = GetModuleHandleW(std::ptr::null());
             let (cn, n) = (wide("rclrust"), std::ptr::null_mut());

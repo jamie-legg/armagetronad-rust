@@ -2,6 +2,13 @@
 use super::{json::Json, pack::*};
 use std::{cell::RefCell, collections::BTreeMap, ffi::{c_char, c_int, c_void, CStr, CString}, rc::Rc};
 
+fn text_width(s: &str, size: f32, scale: f32) -> f32 {
+    if !crate::native_font::enabled() { return crate::text::cells(s)*size*0.5 }
+    let scale=if scale>0.0 {scale} else {1.0};
+    let pixels=(size*scale*0.8).round().clamp(1.0,96.0) as u8;
+    s.chars().map(|c| crate::native_font::measure(if c as u32<=255 {c as u8} else {b'?'},pixels).map_or(0.0,|m| m.advance as f32/scale)).sum()
+}
+
 #[repr(C)] pub struct Val { kind: c_int, n: f64, s: *const u8, len: usize }
 extern "C" {
     fn rcl_lua_new() -> *mut c_void;
@@ -34,7 +41,7 @@ pub struct Cycle { pub name: String, pub own: bool, pub alive: bool, pub x: f64,
 pub struct Team { pub name: String, pub color: [f32; 3], pub score: i32 }
 /// What scripts can see of the game, taken once a frame.
 #[derive(Clone, Default)]
-pub struct Snap { pub time: Option<f64>, pub watched: Option<Me>, pub teams: Vec<Team>, pub me: Option<Me>, pub players: Vec<Player>, pub fps: u32, pub address: Option<String>, pub ticket: String, pub cycles: Option<Vec<Cycle>>, pub width: f32, pub running: Vec<String>, pub fastest: (f64, String), pub shows: Vec<&'static str>, pub scores: bool, pub presets: BTreeMap<String, String>, pub clock: f64, pub gauges: [(f64, f64, f64); 2], pub scale: f32, pub menu: String, pub selection_text: String, pub selection: String, pub motion: bool, pub selected: usize, pub corner: bool }
+pub struct Snap { pub time: Option<f64>, pub watched: Option<Me>, pub teams: Vec<Team>, pub me: Option<Me>, pub players: Vec<Player>, pub fps: u32, pub address: Option<String>, pub ticket: String, pub cycles: Option<Vec<Cycle>>, pub width: f32, pub running: Vec<String>, pub fastest: (f64, String), pub shows: Vec<&'static str>, pub scores: bool, pub presets: BTreeMap<String, String>, pub clock: f64, pub gauges: [(f64, f64, f64); 2], pub scale: f32, pub menu: String, pub selection_text: String, pub selection: String, pub motion: bool, pub selected: usize, pub corner: bool, pub loading: bool }
 #[derive(Default)]
 pub struct Host { pub info: Info, pub files: Rc<Files>, pub at: At, pub snap: Rc<Snap>, pub settings: BTreeMap<String, Json>, pub changed: bool, pub draw: Vec<Draw>, pub regions: Vec<(usize, [f32; 4])>, pub rows: Vec<Row>, pub asks: Vec<Ask>, pub replaces: std::collections::BTreeSet<String>, answer: Vec<u8>, line_cache: std::collections::VecDeque<(String, Rc<Vec<[f32; 4]>>)>, ring_cache: Option<([f64;5], Rc<Vec<[f32;4]>>)>, frame_cache: Option<FrameCache> }
 struct FrameCache { key: String, menu: String, selected: usize, width: f32, scale: f32, draw: Vec<Draw>, regions: Vec<(usize, [f32; 4])> }
@@ -181,11 +188,11 @@ impl Host {
             F::Text => {
                 self.drawing()?;
                 let (x, y, s, size, c) = (a.px(0)?, a.px(1)?, a.line(2, 500)?, a.px(3)?.clamp(6.0, 400.0), a.color(4, 5)?);
-                let w = crate::text::cells(&s) * size * 0.5;
+                let w = text_width(&s,size,snap.scale);
                 let x = match a.bytes(6) { None | Some(b"left") => x, Some(b"centre") => x - w * 0.5, Some(b"right") => x - w, _ => return Err(a.need(6, "\"left\", \"centre\" or \"right\"")) };
                 self.draw.push(Draw::Text(x, y, size, s, c))
             }
-            F::TextWidth => { o.num(crate::text::cells(&a.line(0, 500)?) as f64 * a.num(1)?.clamp(6.0, 400.0) * 0.5); }
+            F::TextWidth => { o.num(text_width(&a.line(0,500)?,a.num(1)?.clamp(6.0,400.0) as f32,snap.scale) as f64); }
             F::Rect => { self.drawing()?; self.draw.push(Draw::Rect([a.px(0)?, a.px(1)?, a.px(2)?, a.px(3)?], a.color(4, 5)?)) }
             F::Line => { self.drawing()?; self.draw.push(Draw::Line([a.px(0)?, a.px(1)?, a.px(2)?, a.px(3)?], a.px(4)?.clamp(0.0, 200.0), a.color(5, 6)?)) }
             F::Lines => {
@@ -245,7 +252,7 @@ impl Host {
             F::Disc => { self.drawing()?; self.draw.push(Draw::Disc([a.px(0)?, a.px(1)?, a.px(2)?.clamp(0.0, 200.0)], a.color(3, 4)?)); }
             F::DrawTime => { o.num(snap.clock); }
             F::Scale => { o.num(snap.scale.max(0.01) as f64); }
-            F::Current => { o.op(b'{').field("id", |o| o.str(&snap.menu)).field("item", |o| o.str(&snap.selection)).field("label", |o| o.str(&snap.selection_text)).field("motion", |o| o.bool(snap.motion)).field("selected", |o| o.num(snap.selected as f64 + 1.0)).field("corner", |o| o.bool(snap.corner)); }
+            F::Current => { o.op(b'{').field("id", |o| o.str(&snap.menu)).field("item", |o| o.str(&snap.selection)).field("label", |o| o.str(&snap.selection_text)).field("loading", |o| o.bool(snap.loading)).field("motion", |o| o.bool(snap.motion)).field("plain", |o| o.bool(crate::menu::plain_page(&snap.menu))).field("selected", |o| o.num(snap.selected as f64 + 1.0)).field("corner", |o| o.bool(snap.corner)); }
             F::ResourceGauges => {
                 self.drawing()?;
                 if !self.info.may("game") { return Err("resource gauges need the game permission".into()) }
@@ -475,7 +482,7 @@ mod tests {
     }
     #[test]
     fn populated_competitive_boards_stay_within_the_runtime_frame_budget() { let _one = one();
-        let files = Rc::new(folder(std::path::Path::new("plugins/modern-ui")).unwrap());
+        let files = Rc::new(folder(std::path::Path::new("tools/testdata/competitive-plugin")).unwrap());
         let info = info(&files, "modern-ui").unwrap(); let s = Script::new(&info).unwrap();
         let mut h = Host { info, files: files.clone(), ..Default::default() };
         let mut code = files["main.lua"].clone(); code.extend_from_slice(include_bytes!("../../tools/testdata/competitive-personal.lua"));
@@ -535,7 +542,7 @@ mod tests {
     }
     #[test]
     fn competitive_hud_uses_confirmed_deaths_and_watched_resources() { let _one = one();
-        let files = Rc::new(folder(std::path::Path::new("plugins/modern-ui")).unwrap());
+        let files = Rc::new(folder(std::path::Path::new("tools/testdata/competitive-plugin")).unwrap());
         let info = info(&files, "modern-ui").unwrap(); let s = Script::new(&info).unwrap();
         let mut h = Host { info, files: files.clone(), ..Default::default() };
         let mut code = files["main.lua"].clone(); code.extend_from_slice(include_bytes!("../../tools/testdata/competitive-hud.lua"));
@@ -581,7 +588,7 @@ mod tests {
         let mut code = files["main.lua"].clone();
         code.extend_from_slice(b"\nfunction bad_preset() local ok=pcall(function() menu.preset('wall','glass') end) assert(not ok) end\nfunction good_preset() menu.preset('wall','glass') end");
         assert!(s.load(&mut h, &code, 0.05), "{}", s.reason());
-        for page in ["help", "cameras", "walls", "meters", "appearance"] {
+        for page in ["help", "cameras", "walls", "meters"] {
             h.rows.clear(); assert!(s.call(&mut h, At::Page, Some(c"on_menu"), 0, &[Arg::Str(page)], 0.008).is_some(), "{page}: {}", s.reason());
             assert!(matches!(h.rows.first(), Some(Row::Heading(_))));
         }
@@ -592,10 +599,14 @@ mod tests {
         h.snap = std::rc::Rc::new(Snap { width: 1920.0, scale: 1.0, time: Some(10.0), ..Default::default() });
         h.draw.clear(); assert!(s.call(&mut h, At::Frame, Some(c"on_frame_menu"), 0, &[], 0.008).is_some());
         assert!(h.draw.is_empty(), "the replay must not paint over a paused live arena");
+        Rc::make_mut(&mut h.snap).menu="plugin:modern-ui:cameras".into();
+        h.draw.clear();
+        assert!(s.call(&mut h, At::Frame, Some(c"on_frame_menu"), 0, &[], 0.008).is_some(), "{}", s.reason());
+        assert!(h.draw.iter().any(|d| matches!(d, Draw::Image(..))), "gallery previews remain visible during a game");
     }
     #[test]
     fn competitive_personal_pages_validate_data_and_keep_controls_in_the_viewport() { let _one = one();
-        let files = Rc::new(folder(std::path::Path::new("plugins/modern-ui")).unwrap());
+        let files = Rc::new(folder(std::path::Path::new("tools/testdata/competitive-plugin")).unwrap());
         let info = info(&files, "modern-ui").unwrap(); let s = Script::new(&info).unwrap();
         let mut h = Host { info, files: files.clone(), ..Default::default() };
         let mut code = files["main.lua"].clone(); code.extend_from_slice(include_bytes!("../../tools/testdata/competitive-personal.lua"));

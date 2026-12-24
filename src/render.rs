@@ -19,6 +19,7 @@ const VS: &str = "#version 120\nattribute vec3 p;attribute vec2 u;attribute vec4
 const FS: &str = "#version 120\nuniform sampler2D s;varying vec2 t;varying vec4 q;void main(){gl_FragColor=texture2D(s,t)*q;}\0";
 
 pub struct Renderer {
+    pub native_font: crate::native_font::Cache,
     pub gl: Gl, u_m: i32, tex: [u32; 12], cyc: HashMap<[u8; 3], [u32; 2]>, art: [(i32, i32, Vec<u8>); 2],
     v: Vec<f32>, cmd: Vec<Cmd>, pub mode: Mode, pub size: (i32, i32), off: u32, filter: [i32; 4], plug: HashMap<(String, String), u32>,
     pub models: [Model; 3],
@@ -83,7 +84,7 @@ impl Renderer {
             let get = |b: &[u8]| tex::decode(b).ok_or("Windows could not decode the game's pictures.".to_string());
             let art = [get(ART[0])?, get(ART[1])?];
             let r = Renderer { gl, u_m, tex, cyc: HashMap::new(), art, v: vec![], cmd: vec![], mode: Mode { tex: 0, add: false, test: false, write: false, near: false, line: false, world: false }, size: (1, 1), off: 0, filter: [0; 4], plug: HashMap::new(),
-                models: SHAPES.map(|m| model(m).unwrap_or_default()), arena: None, eye: V2::default(), ink: false, smooth_font: false };
+                models: SHAPES.map(|m| model(m).unwrap_or_default()), arena: None, eye: V2::default(), ink: false, smooth_font: false, native_font: Default::default() };
             r.upload(tex[0], &(1, 1, vec![255; 4]), true, true);
             for (t, b, s, v) in PICTURES { r.upload(tex[t as usize], &get(b)?, s, v) }
             Ok(r)

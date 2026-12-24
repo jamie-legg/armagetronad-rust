@@ -2,6 +2,14 @@
 
 ## 2026-12-24
 
+- **RCL-525:** Separate aesthetics from competitive functionality. Add API 4
+  DirectWrite typography, source layout/motion and loading presentation, live
+  camera/glance preferences, display drafts and independent preset application.
+  Reference: `37715/retrocycles` at `7eb28e1d`; upstream Rust base: `ba14b077`.
+  Native tests and actual executable captures are documented in the standalone
+  plugin repository. Windows hardware acceptance and maintainer publication
+  remain separate from these checks.
+
 - **RCL-525:** Port Ellis's competitive interface at `8a573fb0` to `modern-ui`,
   with the original assets, replay, typography, menus, galleries, sounds, HUD
   and personal pages. Add opt-in API 3 presentation hooks and package the

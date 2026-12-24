@@ -1,19 +1,14 @@
-# Competitive interface reference
+# Aesthetics reference
 
-This plugin ports Ellis's **competitive** native client at
-`8a573fb04c905761c93d4f35ca70fadcbcff2303` (`rcl/personal-hub`).
-Use that revision in `37715/retrocycles` / `jamie-legg/retrocycles-rcl-client`.
-The older RCL pastel/night redesign is not the reference.
+Canonical plugin source and generator: /data/rcl/rcl-plugins-aesthetics.
+Repository: https://github.com/jamie-legg/rcl-plugins (ellis/aesthetics-plugin).
+Copy validated package files from that repository; do not regenerate the old
+combined competitive plugin over this directory. The reference client is
+37715/retrocycles, og-0.2.9-ui, 7eb28e1d69f1f85f46f11c02a709e96c961b15bc.
 
-- Keep exact source artwork, audio, replay data, menu geometry and interaction.
-- Edit `tools/competitive_{hud,pages,personal,replay}.lua`; generate `main.lua`
-  with `python tools/build_competitive_ui.py`. Check with `--check`.
-- `tools/competitive_assets.py <reference checkout>` requires the pinned HEAD;
-  preserve ASSETS.json and the original provenance/credits.
-- Keep the original Rust client unchanged when the plugin is disabled. Generic
-  host extensions are documented in PLUGINS.md; this plugin requires API 3.
-- Do not infer kills from score changes, invent personal results, ship test
-  identities, or put account credentials in settings, logs or distributables.
-- Validate native Windows rendering/input/audio and browser-approved sign-in
-  before claiming full parity. Wine screenshots and protocol tests are evidence,
-  not proof of identical Windows behaviour.
+Keep source assets, typography, layout, motion, galleries and three sound modes.
+No account/profile/leaderboard/queue routes or web access in modern-ui. Plugin
+management belongs in settings outside games, never in the pause menu. API 4
+is required; do not advertise compatibility with older executables. Keep the
+unmodified stock appearance when the plugin is disabled. Test packaged files,
+actual screens, live preference changes and frame budgets before publishing.

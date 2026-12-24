@@ -1,6 +1,6 @@
 """Measures this client against the original and writes results.json and the table in the README.
 
-    python tools/bench/run.py [--rcl rcl.exe] [--runs 3] [--only speed,card,list,join,ride,loss] [--no-write]
+    python tools/bench/run.py [--rcl rcl.exe] [--runs 3] [--only speed,modern,card,list,join,ride,loss] [--no-write]
 
 Everything runs on this PC, in windows nobody sees, against servers on 127.0.0.1. It stops when somebody opens a game.
 Without --rcl the committed state is built first. CONDITIONS below say how each number is measured; ORIGINAL.md says what
@@ -18,16 +18,17 @@ FPS = 240; LINE = 105, 4  # ms there and back, ms of jitter
 
 CONDITIONS = {
     "speed": "Playing alone against computer players in a large arena, 1280x720, no frame limit, no vsync, no sound.",
-    "card": f"The same with 1 opponent, both held at {FPS} frames a second. The card's own readings, five a second, while riding.",
+    "modern": "The same, with the plugin Modern UI switched on in this client. The original has no plugins: its numbers are those above.",
+    "card": f"As under Speed with 1 opponent, both held at {FPS} frames a second. The card's own readings, five a second, while riding.",
     "list": "A test master server with 110 servers, each answering after 40 ms; one in eleven never answers. Seconds from the first word to the master.",
     "join": "An empty test server 40 ms away. Seconds from the client's first packet.",
-    "ride": f"Both clients at once on one test server with 7 computer players, each over a line of {LINE[0]} ms with {LINE[1]} ms jitter that loses 1% of the packets; {FPS} frames a second.",
+    "ride": f"Both clients at once on one test server with 7 computer players, each over a line of {LINE[0]} ms with {LINE[1]} ms jitter that loses 1% of the packets; {FPS} frames a second. No verdict on where players are drawn: a few centimetres are about 1 ms of riding, and each client notes its places with code of its own.",
     "loss": f"The same line, but the first packet with every third turn is lost on purpose.",
 }
-TITLES = {"speed": "Speed", "card": "Graphics card", "list": "Server list", "join": "Joining a server", "ride": "Playing online", "loss": "When a turn gets lost"}
+TITLES = {"speed": "Speed", "modern": "What the plugin Modern UI costs", "card": "Graphics card", "list": "Server list", "join": "Joining a server", "ride": "Playing online", "loss": "When a turn gets lost"}
 # id: group, name, unit, which way is better (None: neither), digits shown
 ROWS = {
-    "size": ("speed", "Program with its files; original: the official release", "MB", "lower", 1),
+    "size": ("speed", "Program with its files and plugins; original: the official release", "MB", "lower", 1),
     "start": ("speed", "Start until the first picture", "ms", "lower", 0),
     "load_1": ("speed", "Start a local game, 1 opponent", "ms", "lower", 0),
     "load_15": ("speed", "Start a local game, 15 opponents", "ms", "lower", 0),
@@ -36,6 +37,12 @@ ROWS = {
     "picture_1": ("speed", "Turn key until the finished picture, 1 opponent", "ms", "lower", 2),
     "picture_15": ("speed", "Turn key until the finished picture, 15 opponents", "ms", "lower", 2),
     "memory": ("speed", "Memory at most", "MB", "lower", 0),
+    # "m_" and the name of a row above: measured with Modern UI, the original's number is that of the row above
+    "m_start": ("modern", "Start until the first picture", "ms", "lower", 0),
+    "m_fps_1": ("modern", "Frames a second, 1 opponent", "", "higher", 0),
+    "m_fps_15": ("modern", "Frames a second, 15 opponents", "", "higher", 0),
+    "m_picture_1": ("modern", "Turn key until the finished picture, 1 opponent", "ms", "lower", 2),
+    "m_memory": ("modern", "Memory at most", "MB", "lower", 0),
     "card_busy": ("card", "Card busy", "%", "lower", 0),
     "card_clock": ("card", "Card's clock", "MHz", None, 0),
     "card_watts": ("card", "Power", "W", "lower", 0),
@@ -47,10 +54,10 @@ ROWS = {
     "key_turn": ("ride", "Turn key until the turn leaves the PC", "ms", "lower", 1),
     "key_turn_90": ("ride", "Same, 9 of 10 are faster than", "ms", "lower", 1),
     "diamond": ("ride", "Lag-o-meter (diamond) of the others, in ms of travel", "ms", "lower", 0),
-    "others": ("ride", "Others drawn off their place on the server, middle", "m", "lower", 2),
-    "others_90": ("ride", "Same, 9 of 10 are closer than", "m", "lower", 2),
-    "others_99": ("ride", "Same, 99 of 100 are closer than", "m", "lower", 2),
-    "own_90": ("ride", "Own bike drawn off its place, 9 of 10 are closer than", "m", "lower", 2),
+    "others": ("ride", "Others drawn off their place on the server, middle", "m", None, 2),
+    "others_90": ("ride", "Same, 9 of 10 are closer than", "m", None, 2),
+    "others_99": ("ride", "Same, 99 of 100 are closer than", "m", None, 2),
+    "own_90": ("ride", "Own bike drawn off its place, 9 of 10 are closer than", "m", None, 2),
     "walls": ("ride", "Walls behind the others drawn crooked, share of the time", "%", "lower", 1),
     "ping": ("ride", "Ping shown", "ms", None, 0),
     "lost_turn": ("loss", "A lost turn reaches the server after", "ms", "lower", 0),
@@ -115,11 +122,18 @@ class Client:
         (d / "user.cfg").write_text((HERE / "player.cfg").read_text() + CAMERA + self.own + lines, newline="\n")
     def env(self, d): return {"APPDATA": d / "none", "ProgramFiles(x86)": d / "none"}
 
+def plugins(): d = WORK / "source" / "plugins"; return d if d.is_dir() else ROOT / "plugins"
+
 class Rcl(Client):
     name = "rcl"
     own = "KEYBOARD SCANCODE_S PLAYER_BIND CYCLE_TURN_LEFT 1\nKEYBOARD SCANCODE_L PLAYER_BIND CYCLE_TURN_RIGHT 1\nCAMERA_IMPORTED 1\nKEYS_IMPORTED 1\n"
     def __init__(self, exe): self.exe = exe
-    def size(self): return self.exe.stat().st_size / 1e6
+    def size(self):
+        "with the plugins that come along, packed as they are in the download"
+        pack = lambda p: subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "plugin.py"), "pack", str(p)], check=True, stdout=subprocess.DEVNULL)
+        d = WORK / "packed"; shutil.rmtree(d, ignore_errors=True); shutil.copytree(plugins(), d)
+        for p in [p for p in d.iterdir() if p.is_dir()]: pack(p)
+        return (self.exe.stat().st_size + sum(p.stat().st_size for p in d.glob("*.rclp"))) / 1e6
     def speed(self, d, ais, fps=0):
         self.config(d, f"ARMAGETRON_VSYNC 2\nSWAP_MODE 0\nWINDOW_SIZE 1280 x 720\nSP_NUM_AIS {ais}\nMAX_FPS {fps}\n{ALONE}")
         exe = Path(shutil.copy(self.exe, d / "rcl.exe"))
@@ -134,6 +148,13 @@ class Rcl(Client):
         self.config(d, f"ARMAGETRON_VSYNC 2\nSWAP_MODE 0\nWINDOW_SIZE 1280 x 720\nPREDICT_OBJECTS 1\nPING_CHARITY 300\nMAX_FPS {FPS}\n")
         exe = Path(shutil.copy(self.exe, d / "rcl.exe"))
         return Hidden([exe, f"127.0.0.1:{port}", "--trace", d / "trace"], d, self.env(d))
+
+class Modern(Rcl):
+    "with the plugin Modern UI; its menus start a game with the same keys"
+    own = Rcl.own + "RCL_PLUGINS_ON modern-ui\n"
+    def config(self, d, lines=""):
+        super().config(d, lines)
+        shutil.copytree(plugins() / "modern-ui", d / "plugins" / "modern-ui", dirs_exist_ok=True)
 
 class Original(Client):
     name = "original"; own = ""
@@ -252,7 +273,11 @@ def ride(clients, d):
 def loss(clients, d):
     return {c: {"lost_turn": follow.pc(r["turn_lost"], .5), "kept_turn": follow.pc(r["turn_way"], .5), "_turns": len(r["turn_lost"])} for c, r in online(clients, d, 55, 1, 3).items()}
 
-GROUPS = {"speed": speed, "card": card, "list": servers, "join": join, "ride": ride, "loss": loss}
+def modern(clients, d):
+    out = speed([Modern(c.exe) for c in clients if c.name == "rcl"], d)["rcl"]
+    return {"rcl": {"m_" + k: v for k, v in out.items()}}
+
+GROUPS = {"speed": speed, "modern": modern, "card": card, "list": servers, "join": join, "ride": ride, "loss": loss}
 
 # ---- nobody is disturbed
 
@@ -303,7 +328,7 @@ def lock():
 def build(commit):
     "the client from the commit alone, without what is being worked on"
     d = WORK / "source"; shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True)
-    tarfile.open(fileobj=io.BytesIO(subprocess.check_output(["git", "archive", commit], cwd=ROOT))).extractall(d, filter="data")
+    tarfile.open(fileobj=io.BytesIO(subprocess.check_output(["git", "archive", commit], cwd=ROOT))).extractall(d)
     env = {**os.environ, "CARGO_TARGET_DIR": str(WORK / "cargo"), "RUSTFLAGS": f"-C target-feature=+crt-static --remap-path-prefix={Path.home()}=~"}
     subprocess.run(["cargo", "build", "--release", "--quiet"], cwd=d, env=env, check=True)
     return WORK / "cargo" / "release" / "rcl.exe"
@@ -357,7 +382,8 @@ def main():
         rows = []
         for k, (h, name, unit, better, digits) in ROWS.items():
             if h != g: continue
-            x, y = got["rcl"][k], got["original"][k]
+            x, y = got["rcl"][k], got["original"].get(k.removeprefix("m_"))
+            if not y: print("no value of the original for", k); continue
             if None in x + y: print("no value for", k); continue
             rows.append({"id": k, "name": name, "unit": unit, "better": better, "digits": digits, "rcl": round(follow.pc(x, .5), 4), "original": round(follow.pc(y, .5), 4), "result": verdict(better, x, y), "rcl_runs": [round(v, 4) for v in x], "original_runs": [round(v, 4) for v in y]})
         res["groups"].append({"id": g, "title": TITLES[g], "conditions": CONDITIONS[g], "rows": rows})

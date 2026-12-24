@@ -44,6 +44,76 @@ each number is measured, is in [tools/bench/ORIGINAL.md](tools/bench/ORIGINAL.md
 [results.json](tools/bench/results.json) has every single run.
 
 <!-- benchmarks -->
+Build 877b03d, measured on 2026-12-24, 3 runs each, middle value. PC: Intel Core i9-10900K, RTX 3090, Windows 11 Pro.
+"Same" means within 5%, or that the runs of both overlap.
+
+**Speed.** Playing alone against computer players in a large arena, 1280x720, no frame limit, no vsync, no sound.
+
+| | This client | Original | |
+|---|---|---|---|
+| Program with its files and plugins; original: the official release | 2.7 MB | 7.8 MB | better |
+| Start until the first picture | 414 ms | 463 ms | better |
+| Start a local game, 1 opponent | 3 ms | 19 ms | better |
+| Start a local game, 15 opponents | 11 ms | 23 ms | better |
+| Frames a second, 1 opponent | 4892 | 2351 | better |
+| Frames a second, 15 opponents | 2638 | 2034 | better |
+| Turn key until the finished picture, 1 opponent | 0.34 ms | 0.57 ms | better |
+| Turn key until the finished picture, 15 opponents | 0.57 ms | 0.67 ms | better |
+| Memory at most | 99 MB | 105 MB | better |
+
+**What the plugin Modern UI costs.** The same, with the plugin Modern UI switched on in this client. The original has no plugins: its numbers are those above.
+
+| | This client | Original | |
+|---|---|---|---|
+| Start until the first picture | 651 ms | 463 ms | worse |
+| Frames a second, 1 opponent | 3506 | 2351 | better |
+| Frames a second, 15 opponents | 1980 | 2034 | same |
+| Turn key until the finished picture, 1 opponent | 0.44 ms | 0.57 ms | better |
+| Memory at most | 123 MB | 105 MB | worse |
+
+**Graphics card.** As under Speed with 1 opponent, both held at 240 frames a second. The card's own readings, five a second, while riding.
+
+| | This client | Original | |
+|---|---|---|---|
+| Card busy | 15% | 19% | better |
+| Card's clock | 210 MHz | 210 MHz |  |
+| Power | 26 W | 27 W | same |
+
+**Server list.** A test master server with 110 servers, each answering after 40 ms; one in eleven never answers. Seconds from the first word to the master.
+
+| | This client | Original | |
+|---|---|---|---|
+| First time: whole list received | 0.5 s | 1.5 s | better |
+| First time: every living server shown | 0.8 s | 4.5 s | better |
+| Next start: every living server shown | 0.6 s | 4.3 s | better |
+
+**Joining a server.** An empty test server 40 ms away. Seconds from the client's first packet.
+
+| | This client | Original | |
+|---|---|---|---|
+| Until the whole game is received | 0.3 s | 1.2 s | better |
+| Until the bikes are there (the server decides) | 1.9 s | 2.1 s | better |
+
+**Playing online.** Both clients at once on one test server with 7 computer players, each over a line of 105 ms with 4 ms jitter that loses 1% of the packets; 240 frames a second. No verdict on where players are drawn: a few centimetres are about 1 ms of riding, and each client notes its places with code of its own.
+
+| | This client | Original | |
+|---|---|---|---|
+| Turn key until the turn leaves the PC | 2.5 ms | 2.1 ms | same |
+| Same, 9 of 10 are faster than | 3.9 ms | 4.1 ms | same |
+| Lag-o-meter (diamond) of the others, in ms of travel | 75 ms | 76 ms | same |
+| Others drawn off their place on the server, middle | 0.03 m | 0.06 m |  |
+| Same, 9 of 10 are closer than | 0.39 m | 0.35 m |  |
+| Same, 99 of 100 are closer than | 2.75 m | 3.04 m |  |
+| Own bike drawn off its place, 9 of 10 are closer than | 0.03 m | 0.06 m |  |
+| Walls behind the others drawn crooked, share of the time | 0.0% | 0.0% | same |
+| Ping shown | 139 ms | 151 ms |  |
+
+**When a turn gets lost.** The same line, but the first packet with every third turn is lost on purpose.
+
+| | This client | Original | |
+|---|---|---|---|
+| A lost turn reaches the server after | 78 ms | 243 ms | better |
+| For comparison: a turn that is not lost | 62 ms | 65 ms | same |
 <!-- end of benchmarks -->
 
 A turn is sent a second time in the next packet, about 17 ms later, on purpose: when a packet gets lost the turn is late by that much and
@@ -51,9 +121,17 @@ not by the time it takes to notice the loss. The copy has the same message numbe
 
 Plugins made the program bigger: it was 1.65 MB before them. Its speed did not change.
 
-Without a frame limit the client draws as many pictures as it can, and that keeps the graphics card busy for nothing. While really being
-played it was read at 85 to 90 W, once at 210 W, which we cannot explain yet, and Experimental at about 45 W. `MAX_FPS 240` in `user.cfg` or
-the console sets a limit (0: none); a key then shows up to 4 ms later.
+Without a frame limit both clients draw as many pictures as they can, and the graphics card's power then grows with the size of the window.
+Read from the card while riding on a local test server, each client by itself, for 18 seconds; two numbers are two rides:
+
+| Window, no limit | This client | Original |
+|---|---|---|
+| 1280x720 | 41 to 44 W | 41 to 42 W |
+| 1920x1200 | 50 and 79 W | 49 W |
+| 5120x1440 | 174 and 216 W | 141 W |
+
+At the largest size this client uses more than the original. A limit changes that: at 5120x1440 it used 43 W at 1,000 frames a second, 37 W
+at 480 and 30 W at 240. `MAX_FPS 240` in `user.cfg` or the console sets a limit (0: none, as it comes); at 240 a key shows up to 4 ms later.
 
 ## Build and test
 You need 64-bit Windows and two things:

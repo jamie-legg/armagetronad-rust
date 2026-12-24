@@ -716,7 +716,8 @@ impl Client {
             self.world.coast_finely(i, until);
             let c = &mut self.world.cyc[i];
             c.turn_l = was.turn_l; c.turn_r = was.turn_r;
-            if c.deplete > 0.0 && was.deplete > 0.0 { c.deplete = was.deplete }
+            // riding it again leaves alone when we last noted that the rubber was gone (gCycleMovement::CopyFrom)
+            c.deplete = was.deplete;
             if !first {
                 let fix = (was.pos - c.pos).len();
                 self.stats.worst_fix = self.stats.worst_fix.max(fix); self.stats.sum_fix += fix;

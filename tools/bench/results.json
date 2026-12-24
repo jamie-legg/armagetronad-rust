@@ -1,0 +1,730 @@
+{
+ "format": 1,
+ "measured": "2026-12-24T09:39:42Z",
+ "runs": 3,
+ "pc": "Intel Core i9-10900K, RTX 3090, Windows 11 Pro",
+ "build": {
+  "commit": "877b03da8f60a22c6e968662df2eca6a8f72e8df",
+  "bytes": 2442240,
+  "sha256": "93d987957a4aa8845c2423cedaddaa5e166a022c55d0371117d32b1be9d6fe6a"
+ },
+ "original": {
+  "repository": "https://github.com/ArmagetronAd/armagetronad",
+  "branch": "hack-0.2.8-sty+ct+ap",
+  "commit": "3a04af0ec8fcb4fd8b82e0177badac2ad6b57816",
+  "changes": "tools/bench/original.patch",
+  "about": "tools/bench/ORIGINAL.md",
+  "bytes": 2794496
+ },
+ "groups": [
+  {
+   "id": "speed",
+   "title": "Speed",
+   "conditions": "Playing alone against computer players in a large arena, 1280x720, no frame limit, no vsync, no sound.",
+   "rows": [
+    {
+     "id": "size",
+     "name": "Program with its files and plugins; original: the official release",
+     "unit": "MB",
+     "better": "lower",
+     "digits": 1,
+     "rcl": 2.7198,
+     "original": 7.76,
+     "result": "better",
+     "rcl_runs": [
+      2.7198,
+      2.7198,
+      2.7198
+     ],
+     "original_runs": [
+      7.76,
+      7.76,
+      7.76
+     ]
+    },
+    {
+     "id": "start",
+     "name": "Start until the first picture",
+     "unit": "ms",
+     "better": "lower",
+     "digits": 0,
+     "rcl": 414.2605,
+     "original": 462.7302,
+     "result": "better",
+     "rcl_runs": [
+      414.2605,
+      422.5796,
+      406.4194
+     ],
+     "original_runs": [
+      462.7302,
+      442.6951,
+      462.7944
+     ]
+    },
+    {
+     "id": "load_1",
+     "name": "Start a local game, 1 opponent",
+     "unit": "ms",
+     "better": "lower",
+     "digits": 0,
+     "rcl": 2.8,
+     "original": 19.2,
+     "result": "better",
+     "rcl_runs": [
+      2.8,
+      2.6001,
+      2.8
+     ],
+     "original_runs": [
+      19.2,
+      19.0,
+      19.3
+     ]
+    },
+    {
+     "id": "load_15",
+     "name": "Start a local game, 15 opponents",
+     "unit": "ms",
+     "better": "lower",
+     "digits": 0,
+     "rcl": 11.0999,
+     "original": 23.2002,
+     "result": "better",
+     "rcl_runs": [
+      10.6001,
+      11.6001,
+      11.0999
+     ],
+     "original_runs": [
+      23.2002,
+      23.7,
+      22.8
+     ]
+    },
+    {
+     "id": "fps_1",
+     "name": "Frames a second, 1 opponent",
+     "unit": "",
+     "better": "higher",
+     "digits": 0,
+     "rcl": 4892.0,
+     "original": 2351.0,
+     "result": "better",
+     "rcl_runs": [
+      4892.0,
+      4884.0,
+      4909.0
+     ],
+     "original_runs": [
+      2351.0,
+      2361.0,
+      2349.0
+     ]
+    },
+    {
+     "id": "fps_15",
+     "name": "Frames a second, 15 opponents",
+     "unit": "",
+     "better": "higher",
+     "digits": 0,
+     "rcl": 2638.0,
+     "original": 2034.0,
+     "result": "better",
+     "rcl_runs": [
+      2634.0,
+      2638.0,
+      2736.0
+     ],
+     "original_runs": [
+      2020.0,
+      2040.0,
+      2034.0
+     ]
+    },
+    {
+     "id": "picture_1",
+     "name": "Turn key until the finished picture, 1 opponent",
+     "unit": "ms",
+     "better": "lower",
+     "digits": 2,
+     "rcl": 0.336,
+     "original": 0.571,
+     "result": "better",
+     "rcl_runs": [
+      0.347,
+      0.336,
+      0.332
+     ],
+     "original_runs": [
+      0.571,
+      0.567,
+      0.574
+     ]
+    },
+    {
+     "id": "picture_15",
+     "name": "Turn key until the finished picture, 15 opponents",
+     "unit": "ms",
+     "better": "lower",
+     "digits": 2,
+     "rcl": 0.569,
+     "original": 0.665,
+     "result": "better",
+     "rcl_runs": [
+      0.574,
+      0.569,
+      0.537
+     ],
+     "original_runs": [
+      0.677,
+      0.665,
+      0.656
+     ]
+    },
+    {
+     "id": "memory",
+     "name": "Memory at most",
+     "unit": "MB",
+     "better": "lower",
+     "digits": 0,
+     "rcl": 98.8365,
+     "original": 104.7388,
+     "result": "better",
+     "rcl_runs": [
+      96.8499,
+      98.8365,
+      99.074
+     ],
+     "original_runs": [
+      104.7388,
+      104.7634,
+      104.7224
+     ]
+    }
+   ]
+  },
+  {
+   "id": "modern",
+   "title": "What the plugin Modern UI costs",
+   "conditions": "The same, with the plugin Modern UI switched on in this client. The original has no plugins: its numbers are those above.",
+   "rows": [
+    {
+     "id": "m_start",
+     "name": "Start until the first picture",
+     "unit": "ms",
+     "better": "lower",
+     "digits": 0,
+     "rcl": 650.9854,
+     "original": 462.7302,
+     "result": "worse",
+     "rcl_runs": [
+      650.9854,
+      668.6257,
+      643.5408
+     ],
+     "original_runs": [
+      462.7302,
+      442.6951,
+      462.7944
+     ]
+    },
+    {
+     "id": "m_fps_1",
+     "name": "Frames a second, 1 opponent",
+     "unit": "",
+     "better": "higher",
+     "digits": 0,
+     "rcl": 3506.0,
+     "original": 2351.0,
+     "result": "better",
+     "rcl_runs": [
+      3521.0,
+      3506.0,
+      3466.0
+     ],
+     "original_runs": [
+      2351.0,
+      2361.0,
+      2349.0
+     ]
+    },
+    {
+     "id": "m_fps_15",
+     "name": "Frames a second, 15 opponents",
+     "unit": "",
+     "better": "higher",
+     "digits": 0,
+     "rcl": 1980.0,
+     "original": 2034.0,
+     "result": "same",
+     "rcl_runs": [
+      1980.0,
+      1936.0,
+      2007.0
+     ],
+     "original_runs": [
+      2020.0,
+      2040.0,
+      2034.0
+     ]
+    },
+    {
+     "id": "m_picture_1",
+     "name": "Turn key until the finished picture, 1 opponent",
+     "unit": "ms",
+     "better": "lower",
+     "digits": 2,
+     "rcl": 0.439,
+     "original": 0.571,
+     "result": "better",
+     "rcl_runs": [
+      0.439,
+      0.439,
+      0.447
+     ],
+     "original_runs": [
+      0.571,
+      0.567,
+      0.574
+     ]
+    },
+    {
+     "id": "m_memory",
+     "name": "Memory at most",
+     "unit": "MB",
+     "better": "lower",
+     "digits": 0,
+     "rcl": 122.8923,
+     "original": 104.7388,
+     "result": "worse",
+     "rcl_runs": [
+      121.0614,
+      123.0807,
+      122.8923
+     ],
+     "original_runs": [
+      104.7388,
+      104.7634,
+      104.7224
+     ]
+    }
+   ]
+  },
+  {
+   "id": "card",
+   "title": "Graphics card",
+   "conditions": "As under Speed with 1 opponent, both held at 240 frames a second. The card's own readings, five a second, while riding.",
+   "rows": [
+    {
+     "id": "card_busy",
+     "name": "Card busy",
+     "unit": "%",
+     "better": "lower",
+     "digits": 0,
+     "rcl": 15.0,
+     "original": 19.0,
+     "result": "better",
+     "rcl_runs": [
+      15.0,
+      15.0,
+      16.0
+     ],
+     "original_runs": [
+      19.0,
+      19.0,
+      19.0
+     ]
+    },
+    {
+     "id": "card_clock",
+     "name": "Card's clock",
+     "unit": "MHz",
+     "better": null,
+     "digits": 0,
+     "rcl": 210.0,
+     "original": 210.0,
+     "result": null,
+     "rcl_runs": [
+      210.0,
+      210.0,
+      210.0
+     ],
+     "original_runs": [
+      210.0,
+      210.0,
+      210.0
+     ]
+    },
+    {
+     "id": "card_watts",
+     "name": "Power",
+     "unit": "W",
+     "better": "lower",
+     "digits": 0,
+     "rcl": 26.05,
+     "original": 27.09,
+     "result": "same",
+     "rcl_runs": [
+      25.1,
+      26.05,
+      26.12
+     ],
+     "original_runs": [
+      25.7,
+      27.14,
+      27.09
+     ]
+    }
+   ]
+  },
+  {
+   "id": "list",
+   "title": "Server list",
+   "conditions": "A test master server with 110 servers, each answering after 40 ms; one in eleven never answers. Seconds from the first word to the master.",
+   "rows": [
+    {
+     "id": "list_first",
+     "name": "First time: whole list received",
+     "unit": "s",
+     "better": "lower",
+     "digits": 1,
+     "rcl": 0.483,
+     "original": 1.498,
+     "result": "better",
+     "rcl_runs": [
+      0.499,
+      0.483,
+      0.482
+     ],
+     "original_runs": [
+      1.498,
+      1.491,
+      1.528
+     ]
+    },
+    {
+     "id": "list_answers",
+     "name": "First time: every living server shown",
+     "unit": "s",
+     "better": "lower",
+     "digits": 1,
+     "rcl": 0.804,
+     "original": 4.504,
+     "result": "better",
+     "rcl_runs": [
+      0.788,
+      0.804,
+      0.809
+     ],
+     "original_runs": [
+      4.504,
+      4.494,
+      4.533
+     ]
+    },
+    {
+     "id": "list_again",
+     "name": "Next start: every living server shown",
+     "unit": "s",
+     "better": "lower",
+     "digits": 1,
+     "rcl": 0.648,
+     "original": 4.256,
+     "result": "better",
+     "rcl_runs": [
+      0.648,
+      0.649,
+      0.646
+     ],
+     "original_runs": [
+      4.231,
+      4.256,
+      4.282
+     ]
+    }
+   ]
+  },
+  {
+   "id": "join",
+   "title": "Joining a server",
+   "conditions": "An empty test server 40 ms away. Seconds from the client's first packet.",
+   "rows": [
+    {
+     "id": "join_world",
+     "name": "Until the whole game is received",
+     "unit": "s",
+     "better": "lower",
+     "digits": 1,
+     "rcl": 0.2501,
+     "original": 1.1503,
+     "result": "better",
+     "rcl_runs": [
+      0.2184,
+      0.2501,
+      0.3575
+     ],
+     "original_runs": [
+      1.1382,
+      1.1503,
+      1.1629
+     ]
+    },
+    {
+     "id": "join_bike",
+     "name": "Until the bikes are there (the server decides)",
+     "unit": "s",
+     "better": "lower",
+     "digits": 1,
+     "rcl": 1.8971,
+     "original": 2.0616,
+     "result": "better",
+     "rcl_runs": [
+      1.8971,
+      1.8921,
+      1.9162
+     ],
+     "original_runs": [
+      2.0616,
+      2.0461,
+      2.183
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ride",
+   "title": "Playing online",
+   "conditions": "Both clients at once on one test server with 7 computer players, each over a line of 105 ms with 4 ms jitter that loses 1% of the packets; 240 frames a second.",
+   "rows": [
+    {
+     "id": "key_turn",
+     "name": "Turn key until the turn leaves the PC",
+     "unit": "ms",
+     "better": "lower",
+     "digits": 1,
+     "rcl": 2.5194,
+     "original": 2.135,
+     "result": "same",
+     "rcl_runs": [
+      2.5194,
+      3.0847,
+      1.9515
+     ],
+     "original_runs": [
+      2.1279,
+      2.135,
+      2.3131
+     ]
+    },
+    {
+     "id": "key_turn_90",
+     "name": "Same, 9 of 10 are faster than",
+     "unit": "ms",
+     "better": "lower",
+     "digits": 1,
+     "rcl": 3.9189,
+     "original": 4.1051,
+     "result": "same",
+     "rcl_runs": [
+      3.6778,
+      4.303,
+      3.9189
+     ],
+     "original_runs": [
+      3.6113,
+      4.1928,
+      4.1051
+     ]
+    },
+    {
+     "id": "diamond",
+     "name": "Lag-o-meter (diamond) of the others, in ms of travel",
+     "unit": "ms",
+     "better": "lower",
+     "digits": 0,
+     "rcl": 74.6,
+     "original": 76.0,
+     "result": "same",
+     "rcl_runs": [
+      75.6,
+      74.6,
+      73.6
+     ],
+     "original_runs": [
+      73.2,
+      76.0,
+      78.2
+     ]
+    },
+    {
+     "id": "others",
+     "name": "Others drawn off their place on the server, middle",
+     "unit": "m",
+     "better": "lower",
+     "digits": 2,
+     "rcl": 0.0255,
+     "original": 0.0621,
+     "result": "better",
+     "rcl_runs": [
+      0.0277,
+      0.0204,
+      0.0255
+     ],
+     "original_runs": [
+      0.0621,
+      0.0623,
+      0.0614
+     ]
+    },
+    {
+     "id": "others_90",
+     "name": "Same, 9 of 10 are closer than",
+     "unit": "m",
+     "better": "lower",
+     "digits": 2,
+     "rcl": 0.3894,
+     "original": 0.353,
+     "result": "same",
+     "rcl_runs": [
+      0.3894,
+      0.4209,
+      0.2699
+     ],
+     "original_runs": [
+      0.353,
+      0.3898,
+      0.2883
+     ]
+    },
+    {
+     "id": "others_99",
+     "name": "Same, 99 of 100 are closer than",
+     "unit": "m",
+     "better": "lower",
+     "digits": 2,
+     "rcl": 2.7485,
+     "original": 3.0392,
+     "result": "better",
+     "rcl_runs": [
+      2.7485,
+      2.7756,
+      2.6945
+     ],
+     "original_runs": [
+      2.9403,
+      3.0392,
+      3.1972
+     ]
+    },
+    {
+     "id": "own_90",
+     "name": "Own bike drawn off its place, 9 of 10 are closer than",
+     "unit": "m",
+     "better": "lower",
+     "digits": 2,
+     "rcl": 0.0254,
+     "original": 0.0644,
+     "result": "better",
+     "rcl_runs": [
+      0.0254,
+      0.041,
+      0.0222
+     ],
+     "original_runs": [
+      0.0645,
+      0.0644,
+      0.0635
+     ]
+    },
+    {
+     "id": "walls",
+     "name": "Walls behind the others drawn crooked, share of the time",
+     "unit": "%",
+     "better": "lower",
+     "digits": 1,
+     "rcl": 0.0,
+     "original": 0.0,
+     "result": "same",
+     "rcl_runs": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "original_runs": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "id": "ping",
+     "name": "Ping shown",
+     "unit": "ms",
+     "better": null,
+     "digits": 0,
+     "rcl": 139.1,
+     "original": 150.8,
+     "result": null,
+     "rcl_runs": [
+      142.4,
+      137.7,
+      139.1
+     ],
+     "original_runs": [
+      143.4,
+      150.8,
+      155.6
+     ]
+    }
+   ]
+  },
+  {
+   "id": "loss",
+   "title": "When a turn gets lost",
+   "conditions": "The same line, but the first packet with every third turn is lost on purpose.",
+   "rows": [
+    {
+     "id": "lost_turn",
+     "name": "A lost turn reaches the server after",
+     "unit": "ms",
+     "better": "lower",
+     "digits": 0,
+     "rcl": 77.9099,
+     "original": 243.4402,
+     "result": "better",
+     "rcl_runs": [
+      77.9099,
+      81.0299,
+      76.18
+     ],
+     "original_runs": [
+      239.7001,
+      243.4402,
+      243.66
+     ]
+    },
+    {
+     "id": "kept_turn",
+     "name": "For comparison: a turn that is not lost",
+     "unit": "ms",
+     "better": "lower",
+     "digits": 0,
+     "rcl": 61.7599,
+     "original": 65.1202,
+     "result": "same",
+     "rcl_runs": [
+      64.2798,
+      61.7599,
+      61.48
+     ],
+     "original_runs": [
+      66.15,
+      63.7701,
+      65.1202
+     ]
+    }
+   ]
+  }
+ ]
+}

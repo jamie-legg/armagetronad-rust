@@ -121,9 +121,17 @@ not by the time it takes to notice the loss. The copy has the same message numbe
 
 Plugins made the program bigger: it was 1.65 MB before them. Its speed did not change.
 
-Without a frame limit the client draws as many pictures as it can, and that keeps the graphics card busy for nothing. While really being
-played it was read at 85 to 90 W, once at 210 W, which we cannot explain yet, and Experimental at about 45 W. `MAX_FPS 240` in `user.cfg` or
-the console sets a limit (0: none); a key then shows up to 4 ms later.
+Without a frame limit both clients draw as many pictures as they can, and the graphics card's power then grows with the size of the window.
+Read from the card while riding on a local test server, each client by itself, for 18 seconds; two numbers are two rides:
+
+| Window, no limit | This client | Original |
+|---|---|---|
+| 1280x720 | 41 to 44 W | 41 to 42 W |
+| 1920x1200 | 50 and 79 W | 49 W |
+| 5120x1440 | 174 and 216 W | 141 W |
+
+At the largest size this client uses more than the original. A limit changes that: at 5120x1440 it used 43 W at 1,000 frames a second, 37 W
+at 480 and 30 W at 240. `MAX_FPS 240` in `user.cfg` or the console sets a limit (0: none, as it comes); at 240 a key shows up to 4 ms later.
 
 ## Build and test
 You need 64-bit Windows and two things:

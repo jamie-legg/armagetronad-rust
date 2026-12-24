@@ -2,7 +2,7 @@
 use super::json::Json;
 use std::collections::BTreeMap;
 
-pub const API: f64 = 5.0;
+pub const API: f64 = 6.0;
 const MOST_FILES: usize = 512;
 const MOST_PACKED: usize = 8_000_000;
 const MOST_UNPACKED: usize = 32_000_000;
@@ -242,7 +242,7 @@ pub fn wants(s: &str) -> Vec<(String, String)> { s.split(',').filter_map(|w| { l
 pub fn info(f: &Files, id: &str) -> R<Info> {
     let j = f.get("plugin.json").filter(|b| b.len() <= 16000).and_then(|b| Json::parse(b)).filter(|j| matches!(j, Json::Obj(_))).ok_or("its plugin.json is missing or cannot be read")?;
     if !id_ok(id) || j.get("id").str() != id { return Err("its id is not allowed, or not the file's name".into()) }
-    if ![Json::Num(API), Json::Num(4.0), Json::Num(3.0), Json::Num(2.0)].contains(j.get("api")) { return Err("it was made for another version of the client".into()) }
+    if ![Json::Num(API), Json::Num(5.0), Json::Num(4.0), Json::Num(3.0), Json::Num(2.0)].contains(j.get("api")) { return Err("it was made for another version of the client".into()) }
     let mut o = Info { id: id.into(), version: j.get("version").str().into(), ..Default::default() };
     if version(&o.version).is_none() { return Err("its version is not three plain numbers".into()) }
     for (k, most, to) in [("name", 40, &mut o.name), ("author", 80, &mut o.author), ("licence", 80, &mut o.licence), ("summary", 160, &mut o.summary)] {

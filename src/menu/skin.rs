@@ -158,7 +158,7 @@ mod tests {
     impl Drop for Skin { fn drop(&mut self) { dress(&Default::default()); lay(""); } }
     #[test]
     fn aesthetics_home_keeps_a_larger_primary_row_in_both_font_modes() {
-        let _skin = Skin::new(); let cfg = Cfg::new(); let mut ui = Ui::default(); ui.enter("main", &cfg);
+        let _skin = Skin::new(); let mut cfg = Cfg::new(); let mut ui = Ui::default(); ui.enter("main", &mut cfg);
         let m = &mut ui.stack[0]; m.scroll(1.0);
         assert!((m.y(0) - 0.09).abs() < 1e-6);
         let l = layout("main").unwrap();
@@ -201,7 +201,7 @@ mod tests {
     }
     #[test]
     fn hover_and_click_require_the_visible_horizontal_bounds() {
-        let _skin = Skin::new(); let cfg = Cfg::new(); let mut ui = Ui::default(); ui.enter("main", &cfg);
+        let _skin = Skin::new(); let mut cfg = Cfg::new(); let mut ui = Ui::default(); ui.enter("main", &mut cfg);
         ui.stack[0].hits = vec![(0, [-0.79, 0.05, -0.65, 0.13]), (1, [-0.79, -0.05, -0.50, 0.01])];
         ui.point(0.7, -0.02, &cfg); assert_eq!(ui.stack[0].sel, 0);
         assert_eq!(ui.click(0x201, 0.7, 0.09), 0);

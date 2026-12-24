@@ -95,7 +95,7 @@ gap
 ! back mui_back mui_back_help
 = mui_graphics mui_graphics
 ! plug:modern-ui:walls mui_walls mui_walls_help
-s FLOOR_DETAIL mui_floor mui_floor_help 0:mui_clear 2:mui_textured
-s TEXTURE_MODE_2 mui_bike mui_bike_help -1:mui_solid 9729:mui_textured
+s .FLOOR_STYLE mui_floor mui_floor_help 0:mui_clear 1:mui_textured
+s .BIKE_FINISH mui_bike mui_bike_help 0:mui_solid 1:mui_textured
 gap
 ! back mui_back mui_back_help

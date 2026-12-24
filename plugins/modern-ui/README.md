@@ -1,4 +1,4 @@
-# Retrocycles Aesthetics 0.4.1
+# Retrocycles Aesthetics 0.4.2
 
 The appearance of Ellis's current [Retrocycles client](https://github.com/37715/retrocycles),
 without its account, profile, leaderboard, dashboard or queue features.
@@ -6,12 +6,12 @@ The plugin ID is `modern-ui`.
 
 ## Install and test
 
-This version requires the **API 5 companion Rust client**. The stock API 2 client
-and the earlier API 3/4 previews cannot render this package. They must not
+This version requires the **API 6 companion Rust client**. The stock API 2 client
+and the earlier API 3/4/5 previews cannot render this package. They must not
 be used to assess it. The older 0.3.0 and 0.3.1 packages were rejected adaptations.
 
-- [Windows test bundle](https://github.com/jamie-legg/rcl-plugins/releases/download/modern-ui-v0.4.1/Retrocycles-Aesthetics-0.4.1-windows-x86_64.zip): extract into a new folder and run `rcl.exe`. The package is included and enabled.
-- [Plugin only: modern-ui.rclp](https://github.com/jamie-legg/rcl-plugins/releases/download/modern-ui-v0.4.1/modern-ui.rclp): place in `plugins/` beside an API 5 `rcl.exe`.
+- [Windows test bundle](https://github.com/jamie-legg/rcl-plugins/releases/download/modern-ui-v0.4.2/Retrocycles-Aesthetics-0.4.2-windows-x86_64.zip): extract into a new folder and run `rcl.exe`. The package is included and enabled.
+- [Plugin only: modern-ui.rclp](https://github.com/jamie-legg/rcl-plugins/releases/download/modern-ui-v0.4.2/modern-ui.rclp): place in `plugins/` beside an API 6 `rcl.exe`.
 
 With the skin enabled, plugin management is under **Settings → Plugins**, outside
 games. Back and Escape close the current menu and keep the plugin installed.
@@ -83,9 +83,28 @@ host source is in [jamie-legg/armagetronad-rust](https://github.com/jamie-legg/a
 - Settings → Visuals → Camera setup includes a saved, live minimap toggle.
   Server restrictions on minimaps still apply.
 
-For an existing 0.4.0 installation, close the game and replace both rcl.exe and
+For an existing 0.4.0 or 0.4.1 installation, close the game and replace both rcl.exe and
 plugins/modern-ui.rclp from the new bundle. Keep your existing user.cfg and other
 settings files. For a friend, send the full bundle and extract into a new folder;
 no compiler, libraries or manual host patches are needed to run it.
 
 See [0.4.1 validation](https://github.com/jamie-legg/rcl-plugins/blob/ellis/aesthetics-plugin/docs/aesthetics-0.4.1-validation.md).
+
+## Changes in 0.4.2
+
+- Floor style and bike finish show clear/textured and solid/textured immediately,
+  including imported/default detail and filter values. Opening the menu does not
+  rewrite those preferences; toggling preserves the source texture-filter rules.
+- The companion client's fresh FPS cap is 360, also with the plugin disabled.
+  Existing saved/imported caps are preserved. To change an existing profile, use
+  Settings → Visuals → Display → Frame rate limit → 360 → Apply.
+- API 6 supplies the semantic graphics selectors. Upgrade both executable and
+  package from earlier previews; older clients reject the package explicitly.
+
+For Jamie/Syn, the [complete integration guide](https://github.com/jamie-legg/rcl-plugins/blob/ellis/aesthetics-plugin/docs/aesthetics-client-integration.md)
+details every cumulative client change, every plugin responsibility, build and
+acceptance steps, and signed-catalogue publication. The release includes an
+exact stock-to-release patch, full file inventory and corresponding source.
+Once that host support is released in the standard client, users need only copy
+modern-ui.rclp into plugins/, Load Again and enable it. Stock API 2 has not yet
+received those changes. See [0.4.2 validation](https://github.com/jamie-legg/rcl-plugins/blob/ellis/aesthetics-plugin/docs/aesthetics-0.4.2-validation.md).

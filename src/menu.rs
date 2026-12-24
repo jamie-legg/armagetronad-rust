@@ -206,7 +206,11 @@ impl Ui {
     /// Whether letters are written where we are, and Space is one of them.
     pub fn writes(&self) -> bool { self.number.is_some() || self.page.is_none() && self.grab.is_none() && self.stack.last().is_some_and(|m| matches!(m.items[m.sel].kind, Kind::Text(..))) }
     pub fn typing(&self) -> bool { self.stack.last().is_some_and(|m| m.is_line()) }
-    pub fn enter(&mut self, id: &str, cfg: &Cfg) { let m = Menu::build(id, cfg, self.game, self.net); self.push(m) }
+    pub fn enter(&mut self, id: &str, cfg: &mut Cfg) {
+        let m = Menu::build(id, cfg, self.game, self.net);
+        if m.items.iter().any(|i| [".FLOOR_STYLE", ".BIKE_FINISH"].contains(&i.kind.name())) { cfg.begin_appearance(); }
+        self.push(m)
+    }
     pub fn push(&mut self, mut m: Menu) { self.rep = None; if !m.is_line() && skin::layout(if m.id == "main" && !m.home { "pause" } else { &m.id }).is_some() { m.off = 0.0 } if let Kind::Text(k, ..) = &m.items[m.sel].kind { if !m.is_line() { m.cur = cfg_len(k) } } self.stack.push(m) }
     pub fn close(&mut self) { self.stack.clear(); self.page = None; self.grab = None; self.rep = None; self.number = None }
     pub fn up(&mut self) { self.rep = None }
@@ -527,6 +531,38 @@ mod tests {
             for i in &m.items { if let Kind::Pick(k, v) = &i.kind { for o in v { assert!(!o.1.contains('_') && o.2 != format!("{}_help", o.1), "{k}: no text for {}", o.1) } } match &i.kind { Kind::Sub(k) => assert!(ids.contains(&&**k) || k.starts_with("book"), "{k}"), Kind::Toggle(k) | Kind::Pick(k, _) | Kind::Color(k) | Kind::Num(k, ..) => assert!(cfg.has(k), "{k}"), _ => {} } }
         } }
     }
+    #[test] fn appearance_choices_name_imported_modes_and_preserve_filters() {
+        lay("= appearance appearance\ns .FLOOR_STYLE floor help 0:clear 1:textured\ns .BIKE_FINISH bike help 0:solid 1:textured\n! back back help\n");
+        for detail in 0..=3 { for filter in [-1, 0, 9728, 9729, 9984, 9987] {
+            let mut cfg=Cfg::new();
+            cfg.set("FLOOR_DETAIL",&detail.to_string());
+            for k in ["TEXTURE_MODE_0", "TEXTURE_MODE_2"] { cfg.set(k,&filter.to_string()); }
+            let mut ui=Ui::default(); ui.enter("appearance",&mut cfg);
+            let selected=|ui:&Ui,cfg:&Cfg,n:usize| match &ui.stack.last().unwrap().items[n].kind {Kind::Pick(k,v)=>pick(cfg,k,v).unwrap(),_=>panic!()};
+            assert_eq!(selected(&ui,&cfg,0),usize::from(detail!=0));
+            assert_eq!(selected(&ui,&cfg,1),usize::from(filter>=0));
+            assert_eq!((cfg.i("FLOOR_DETAIL"),cfg.i("TEXTURE_MODE_0"),cfg.i("TEXTURE_MODE_2")),(detail,filter,filter),"opening must not change real preferences");
+            let expected=if filter>0 {filter} else {9987};
+            for _ in 0..4 {
+                let textured=selected(&ui,&cfg,0)==0;
+                ui.key(0x27,'\0',0,&mut cfg,0.0); ui.up();
+                assert_eq!(cfg.i("FLOOR_DETAIL"),if textured {2} else {0});
+                if textured {assert_eq!(cfg.i("TEXTURE_MODE_0"),expected);}
+            }
+            ui.stack.last_mut().unwrap().sel=1;
+            for _ in 0..4 {
+                let textured=selected(&ui,&cfg,1)==0;
+                ui.key(0x27,'\0',0,&mut cfg,0.0); ui.up();
+                assert_eq!(cfg.i("TEXTURE_MODE_2"),if textured {expected} else {-1});
+            }
+            cfg.set(".BIKE_FINISH","0"); ui.close(); ui.enter("appearance",&mut cfg);
+            assert_eq!(selected(&ui,&cfg,1),0);
+            ui.stack.last_mut().unwrap().sel=1;
+            ui.key(13,'\0',0,&mut cfg,0.0);
+            assert_eq!(cfg.i("TEXTURE_MODE_2"),9987,"reopening with solid uses the source fallback filter");
+        } }
+        lay("");
+    }
     #[test] fn a_plugins_menu_has_gaps_a_way_back_and_sliders() {
         lay("= main a\n> play x\ngap net\ngap\n! back a b game\n! quit a b !game\n= sound a\nr CAMERA_CUSTOM_RISE 0 100 .5 a b\n= keys_all a\n! back a b\n");
         let cfg = Cfg::new();
@@ -534,7 +570,7 @@ mod tests {
         let m = Menu::build("keys_all", &cfg, false, false);
         assert_eq!((m.items.iter().filter(|i| matches!(i.kind, Kind::Exit)).count(), m.items.iter().filter(|i| i.gap).count()), (1, 3)); assert!(matches!(&m.items[1].kind, Kind::Key(k) if k.contains("TURN")), "the driving keys come first");
         let (mut u, mut c) = (Ui::default(), Cfg::new());
-        u.enter("sound", &c); u.rail = (0.0, 1.0);
+        u.enter("sound", &mut c); u.rail = (0.0, 1.0);
         assert_eq!(u.slide(0.252, &mut c), Out::Set("CAMERA_CUSTOM_RISE".into())); assert_eq!(c.f("CAMERA_CUSTOM_RISE"), 25.0);
         assert_eq!(u.slide(0.251, &mut c), Out::None); u.slide(9.0, &mut c); assert_eq!(c.f("CAMERA_CUSTOM_RISE"), 100.0);
         lay("");
@@ -549,16 +585,16 @@ mod tests {
         assert_eq!(u.key(32, '\0', 57, &mut cfg, 0.0), Out::None);
         assert!(u.typing());
         assert_eq!(u.key(13, '\0', 28, &mut cfg, 0.0), Out::Do("say".into()));
-        u.enter("camera", &cfg);
+        u.enter("camera", &mut cfg);
         assert!(!u.writes());
     }
     #[test] fn keys_move_and_change() {
         let mut cfg = Cfg::new(); let mut u = Ui::default();
-        u.enter("camera", &cfg);
+        u.enter("camera", &mut cfg);
         let mut k = |u: &mut Ui, k: u32, c: char| u.key(k, c, 0, &mut cfg, 0.0);
         k(&mut u, 0x28, '\0'); assert_eq!(k(&mut u, 0x27, '\0'), Out::Set("START_FOV_1".into()));
         k(&mut u, 0x26, '\0'); k(&mut u, 0x26, '\0'); assert_eq!(k(&mut u, 13, '\0'), Out::Closed);
-        u.enter("player", &Cfg::new()); k(&mut u, 'x' as u32, 'x'); k(&mut u, 8, '\0'); k(&mut u, 8, '\0');
+        u.enter("player", &mut Cfg::new()); k(&mut u, 'x' as u32, 'x'); k(&mut u, 8, '\0'); k(&mut u, 8, '\0');
         assert_eq!((cfg.i("START_FOV_1"), cfg.s("PLAYER_1")), (90, "Player "));
     }
 }

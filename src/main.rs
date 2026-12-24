@@ -84,7 +84,7 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
         cam: None, rims: Rims::default(), bodies: vec![], ids: vec![], bangs: vec![], seen: vec![], watch: 0, watched: 0.0, round: (0, 0.0), fastest: (0.0, String::new()), rows: (vec![], vec![]),
         held: false, away: false, scores: false, hands: [0; 13], paused: false, dark: 0.0, auto: test && script.is_none(), eat: false, quit: false, shot: false, rng: Rng::new(), frames: (0, 0.0), fps: 60, size: (16, 9), window: true, full: false, history: vec![], past: 0, tab: 0, tab_for: String::new(),
     };
-    a.ui.enter("main", &a.cfg);
+    a.ui.enter("main", &mut a.cfg);
     if let Some(s) = server { a.title = None; a.join(&s, &s) } else if test && !menu { a.title = None; a.ride() }
     // tests press keys on the hidden window: "0.5 k40;0.8 thello"
     let mut keys: Vec<(f64, String)> = script.map_or(vec![], |s| s.split(';').filter_map(|k| k.split_once(' ')).filter_map(|(t, k)| Some((t.parse().ok()?, k.to_string()))).collect());
@@ -124,6 +124,7 @@ fn run(server: Option<String>, shot: Option<(String, f64)>, menu: bool, bench: O
             println!("{frames} frames in {:.2}s, {:.0} per second", start.elapsed().as_secs_f32(), frames as f32 / start.elapsed().as_secs_f32());
             if let Some(cam)=&a.cam { println!("capture camera mode={} fov={}",cam.mode,cam.fov); }
             println!("capture native-font={}",crate::native_font::enabled());
+            println!("capture preferences fps={} floor={} floor-filter={} bike={}",a.cfg.i("MAX_FPS"),a.cfg.i("FLOOR_DETAIL"),a.cfg.i("TEXTURE_MODE_0"),a.cfg.i("TEXTURE_MODE_2"));
             println!("capture screen {} scores={}", if a.browser.is_some() { "browser" } else { a.ui.stack.last().map_or("game", |m| m.id.as_str()) }, a.scores);
             for p in a.plug.all.iter().filter(|p| p.on) {
                 // Report state, never script errors, settings or account data.
@@ -230,7 +231,7 @@ impl App {
         self.game = None; self.notice = None; self.fresh(); self.mode(); audio::silence();
         // back to the menu it was started from
         self.ui.stack = std::mem::take(&mut self.back);
-        if self.ui.stack.is_empty() { self.ui.enter("main", &self.cfg) }
+        if self.ui.stack.is_empty() { self.ui.enter("main", &mut self.cfg) }
     }
     /// A menu entry was chosen.
     fn act(&mut self, a: &str) {
@@ -296,11 +297,11 @@ impl App {
             ("con", _) => { let s = self.cfg.s(".LINE").to_string(); self.command(&s) }
             _ => {}
         }
-        if self.game.is_none() && !self.ui.open() { self.ui.enter("main", &self.cfg) }
+        if self.game.is_none() && !self.ui.open() { self.ui.enter("main", &mut self.cfg) }
     }
     /// The in-game menu, without what this server cannot do.
     fn main_menu(&mut self) {
-        self.ui.enter("main", &self.cfg);
+        self.ui.enter("main", &mut self.cfg);
         let (can, polls) = match &mut self.game { Some(Game::N(c)) => (c.can_log_in(), !c.polls().is_empty()), _ => (false, false) };
         if let Some(m) = self.ui.stack.last_mut() { m.items.retain(|i| match &i.kind { Kind::Do(a) => (a != "auth" || can) && (a != "vote" || polls), _ => true }) }
     }
@@ -462,7 +463,7 @@ impl App {
         match out {
             Out::Do(a) => { self.act(&a); self.eat = k == 13 }
             Out::Set(k) => self.changed(&k),
-            Out::Closed => if self.game.is_none() { self.ui.enter("main", &self.cfg) } else { self.eat = true; self.cfg.save() },
+            Out::Closed => if self.game.is_none() { self.ui.enter("main", &mut self.cfg) } else { self.eat = true; self.cfg.save() },
             Out::None => if k == 13 || k == 32 { self.eat = true },
         }
     }

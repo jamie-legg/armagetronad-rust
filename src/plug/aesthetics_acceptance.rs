@@ -2,6 +2,36 @@
 use super::*;
 const MENU: Place = Place { game: false, online: false, level: 2, between: true };
 
+#[test]
+#[ignore = "requires a packaged modern-ui.rclp in RCL_AESTHETICS"]
+fn aesthetics_copy_rescan_enable_uses_only_the_package_and_stock_defaults() {
+    let _one=one();
+    let dir=std::env::temp_dir().join(format!("rcl-aesthetics-copy-{}",std::process::id()));
+    let _=std::fs::remove_dir_all(&dir); std::fs::create_dir_all(&dir).unwrap();
+    let mut cfg=Cfg::new();
+    let mut p=Plugins::at(dir.clone(),&cfg); p.settle(MENU);
+    assert!(p.all.is_empty());
+    std::fs::copy(std::env::var("RCL_AESTHETICS").unwrap(),dir.join("modern-ui.rclp")).unwrap();
+    p.scan(&cfg); p.settle(MENU);
+    assert!(p.find("modern-ui").is_some() && !p.runs("modern-ui"),"copying discovers the plugin without silently enabling it");
+    p.switch("modern-ui",true,&mut cfg); p.settle(MENU);
+    assert!(p.runs("modern-ui"),"{}",p.all[0].why);
+    assert_eq!(cfg.i("MAX_FPS"),360);
+    let menus=String::from_utf8(p.all[0].files["menus.txt"].clone()).unwrap();
+    crate::menu::lay(&menus);
+    let mut ui=crate::menu::Ui::default(); ui.enter("mui_graphics",&mut cfg);
+    for key in [".FLOOR_STYLE", ".BIKE_FINISH"] {
+        assert_eq!(cfg.s(key),"1");
+        assert!(ui.stack[0].items.iter().any(|i|i.kind.name()==key));
+    }
+    assert_eq!(cfg.i("FLOOR_DETAIL"),3);
+    assert_eq!(cfg.i("TEXTURE_MODE_2"),9987);
+    p.quit(); drop(p);
+    let mut p=Plugins::at(dir.clone(),&cfg); p.settle(MENU);
+    assert!(p.runs("modern-ui"));
+    crate::menu::lay(""); p.quit(); std::fs::remove_dir_all(dir).unwrap();
+}
+
 fn installed(name: &str) -> (Plugins, Cfg, PathBuf) {
     let dir = std::env::temp_dir().join(format!("rcl-aesthetics-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

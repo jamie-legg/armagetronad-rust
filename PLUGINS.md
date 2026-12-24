@@ -72,7 +72,7 @@ Choosing another preset, or switching the plugin off, brings the player's own se
 | `id` | 2 to 40 of `a-z`, `0-9`, `-`; the folder's or file's name |
 | `name`, `author`, `licence`, `summary` | what players see; all needed |
 | `version` | three numbers, `"1.0.0"` |
-| `api` | `2`, `3`, `4` or `5`; use the version required by the extensions below |
+| `api` | `2`, `3`, `4`, `5` or `6`; use the version required by the extensions below |
 | `permissions` | what the script uses, from the list below. Players see them before they switch it on |
 | `hosts` | the sites it talks to, with the permission `web` |
 | `needs` | plugins that have to be on too: `["other-plugin 1.2.0"]`, that version or newer |
@@ -297,3 +297,20 @@ turn feedback. The turn gain is applied before the existing per-ear limit; game
 gain is applied during mixing. Menu and explicit sound.play feedback are not
 scaled by game_gain. Removing the bank restores unity gain. Preset sound banks
 replace these values, so original/silent presets retain their default behaviour.
+
+## API 6 graphics selectors
+
+Packages using `.FLOOR_STYLE` or `.BIKE_FINISH` in menus.txt must declare
+`"api": 6`. Earlier executables reject them before trying to build the menu.
+`.FLOOR_STYLE` reads 0 for FLOOR_DETAIL 0 and 1 for every other value; writes
+0 (clear) or 2 (textured) to FLOOR_DETAIL. `.BIKE_FINISH` reads 0 for a negative
+TEXTURE_MODE_2 and 1 otherwise; writes -1 for solid and restores the positive
+filter captured on menu entry for textured. Textured floor also restores its
+entry filter. A nonpositive entry filter falls back to 9987, as in the source
+graphics menu. Opening the menu does not alter real settings. These proxies
+and temporary filter snapshots are not saved to user.cfg.
+
+This companion client also changes the fresh MAX_FPS default to 360. Explicit
+saved/imported caps still override it. The package loader and signed-catalogue
+reader continue to accept APIs 2–5. See the
+[full stock-to-release integration guide](https://github.com/jamie-legg/rcl-plugins/blob/ellis/aesthetics-plugin/docs/aesthetics-client-integration.md).

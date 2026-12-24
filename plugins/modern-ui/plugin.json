@@ -1,8 +1,8 @@
 {
   "id": "modern-ui",
   "name": "Retrocycles Aesthetics",
-  "version": "0.4.1",
-  "api": 5,
+  "version": "0.4.2",
+  "api": 6,
   "author": "Ellis / retrocycles contributors",
   "licence": "GPL-2.0-or-later; Manrope OFL-1.1",
   "summary": "The Retrocycles client appearance: native-pixel Manrope, source menus, recorded artwork, browser, HUD and preset galleries.",

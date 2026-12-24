@@ -22,3 +22,10 @@
   companion Windows client for local review. Validation evidence and remaining
   native Windows acceptance checks are in
   [competitive-ui-validation.md](competitive-ui-validation.md).
+
+## 2026-12-24 — RCL-525 / Aesthetics 0.4.2
+
+API 6 adds source-equivalent floor/bike selectors for existing native values,
+without normalizing settings just by opening the menu. Fresh MAX_FPS is 360;
+saved caps remain intact. The complete cumulative integration guide and exact
+stock-to-release patch/inventory are distributed with plugin release 0.4.2.
